@@ -1,0 +1,23 @@
+active_path_mux:
+  ros__parameters:
+    # One planner input per Mission Manager task ID. Add new tasks here;
+    # the GUI always consumes the normalized /gui/active_path topic.
+    task_path_sources_json: >-
+      {
+        "task1": "/plan",
+        "task1_skip_1_1": "/plan",
+        "task1_2": "/plan",
+        "task1_follow": "/plan",
+        "task2": "/planned_path_pruned",
+        "task2_bak": "/plan",
+        "task3_1": "/plan",
+        "task3_2": "/plan",
+        "task4": "/plan",
+        "return_home": "/plan",
+        "move_to_exam_field": "/plan",
+        "back_to_birth_point": "/plan"
+      }
+    status_topic: /mission/status
+    output_topic: /gui/active_path
+    stale_after_sec: 10.0
+    publish_rate_hz: 5.0

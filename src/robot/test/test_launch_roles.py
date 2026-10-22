@@ -13,6 +13,7 @@ anything, and so it works the same way in CI.
 """
 
 import importlib.util
+import json
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -359,6 +360,25 @@ def test_ground_pc_reads_the_active_mission_waypoint_yaml_locally():
 
     assert 'executable="ground_waypoint_geo_publisher"' in source
     assert '"waypoint_task_type"' not in source
+
+
+def test_ground_pc_muxes_all_task_paths_to_one_gui_topic():
+    root = Path(_LAUNCH_DIR).parents[2]
+    launch = _read_launch_source("ground_pc.launch.py")
+    mux_path = (root / "src" / "navigation" / "path_generator" /
+                "waypoint_publisher" / "config" / "active_path_mux.yaml")
+    mux = yaml.safe_load(mux_path.read_text())
+    sources = json.loads(mux["active_path_mux"]["ros__parameters"]["task_path_sources_json"])
+    bridge = (root / "config" / "zenoh" / "bridge_groundpc.json5").read_text()
+
+    assert 'executable="active_path_mux"' in launch
+    assert '"active_path_mux.yaml"' in launch
+    assert sources["task2"] == "/planned_path_pruned"
+    for task_id in ("task1", "task1_skip_1_1", "task3_1", "task3_2", "task4", "return_home"):
+        assert sources[task_id] == "/plan"
+    assert mux["active_path_mux"]["ros__parameters"]["output_topic"] == "/gui/active_path"
+    assert '"/plan", "/plan_smoothed"' in bridge
+    assert '"/planned_path_pruned"' in bridge
 
 
 def test_ground_zenoh_bridge_receives_only_the_active_mission_metadata():

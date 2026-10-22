@@ -16,4 +16,4 @@ generated_file="$(mktemp)"
 
 mv "${generated_file}" "${package_dir}/dist/extension.js"
 cd "${package_dir}"
-zip -r -FS gnss-map-telemetry-0.4.0.foxe package.json dist
+zip -r -FS gnss-map-telemetry-0.5.0.foxe package.json dist

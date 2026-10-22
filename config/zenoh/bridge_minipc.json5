@@ -40,7 +40,7 @@
       allow: {
         publishers: [
           "/odom", "/odometry/filtered/global", "/odometry/filtered/local", "/tf", "/tf_static", "/livox/imu",
-          "/mission/status", "/task/plan",
+          "/mission/status", "/task/plan", "/plan", "/plan_smoothed",
           "/docking/berth1_nominal", "/docking/berth2_nominal",
           "/task1/safety_points",
           "/task2/safety_points", "/task2/points_filtered_visual",
@@ -73,7 +73,7 @@
           "/gui/livox/points",
         ],
         subscribers: [
-          "/odom", "/odometry/filtered/global", "/livox/imu",
+          "/odom", "/odometry/filtered/global", "/livox/imu", "/plan", "/plan_smoothed",
           "/task1/safety_points",
           "/task2/safety_points", "/task2/points_filtered_visual",
           "/task2/self_vessel_marker", "/tracked_objects/markers",

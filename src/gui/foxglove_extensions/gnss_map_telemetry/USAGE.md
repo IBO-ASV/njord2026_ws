@@ -13,6 +13,7 @@
 | 緯度・経度 | `/sensor/vehicle_gnss/fix/raw` | `sensor_msgs/msg/NavSatFix` |
 | 対地速度 | `/gui/ground_speed_mps` | `std_msgs/msg/Float32` |
 | 船体の向き | `/tf`, `/tf_static` | `tf2_msgs/msg/TFMessage` |
+| 実行中の計画経路 | `/gui/active_path` | `nav_msgs/msg/Path` |
 
 `/gui/ground_speed_mps` は、このワークスペースの
 `ground_speed_publisher` が `/odometry/feedback` の東西・南北速度から算出します。
@@ -21,6 +22,7 @@
 ros2 topic echo /sensor/vehicle_gnss/fix/raw --once
 ros2 topic echo /gui/ground_speed_mps --once
 ros2 run tf2_ros tf2_echo odom base_link
+ros2 topic echo /gui/active_path --once
 ```
 
 ## 2. Foxglove拡張を導入する
@@ -28,7 +30,7 @@ ros2 run tf2_ros tf2_echo odom base_link
 Foxglove Desktopを開き、次のファイルを画面へドラッグ＆ドロップします。
 
 ```text
-src/gui/foxglove_extensions/gnss_map_telemetry/gnss-map-telemetry-0.4.0.foxe
+src/gui/foxglove_extensions/gnss_map_telemetry/gnss-map-telemetry-0.5.0.foxe
 ```
 
 Foxgloveの Settings > Extensions に **GNSS Map Telemetry** が表示され、有効になっていることを確認してください。
@@ -46,6 +48,15 @@ Foxgloveで Layout メニューから Import を選び、ワークスペース�
   - `LON`: 経度
   - `HDG`: `base_link` +Xの地理方位（北0度、時計回り）
   - `SOG`: 対地速度（m/s）
+- オレンジ線: Mission Managerで実行中のタスクが生成する経路。Task2はMPPIの
+  `/planned_path_pruned`、他のNav2タスクは`/plan`を使います。陸上PCの
+  `active_path_mux`が`/gui/active_path`へ統一します。
+- 凡例の`PATH`: 表示中の経路点数
+
+タスクごとの入力対応は
+`src/navigation/path_generator/waypoint_publisher/config/active_path_mux.yaml`
+で管理します。タスク追加時は task ID と `nav_msgs/msg/Path` 入力をここへ
+追加してください。GUI側の入力は共通の`/gui/active_path`のままです。
 
 最初の有効なGNSS位置を受信したときに地図を中央合わせします。WP確認用launchでGNSSを
 起動していない場合は、`/ground_waypoint_markers` のWP群に中央合わせします。その後は船が

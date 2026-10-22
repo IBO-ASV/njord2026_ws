@@ -143,6 +143,16 @@ def generate_launch_description():
         output="screen",
     )
 
+    active_path = Node(
+        package="waypoint_publisher",
+        executable="active_path_mux",
+        name="active_path_mux",
+        output="screen",
+        parameters=[PathJoinSubstitution([
+            FindPackageShare("waypoint_publisher"), "config", "active_path_mux.yaml"
+        ])],
+    )
+
     ntrip_caster = ExecuteProcess(
         cmd=[
             PathJoinSubstitution(
@@ -227,6 +237,7 @@ def generate_launch_description():
             actual_route,
             planned_route,
             ground_waypoints,
+            active_path,
             ground_video_receiver_launch,
             back_cam_h26x_receiver_launch,
             back_cam_jpeg_receiver_launch,

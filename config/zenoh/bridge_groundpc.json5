@@ -26,6 +26,7 @@
         ],
         subscribers: [
           "/odom", "/tf", "/tf_static", "/mission/status", "/task/plan",
+          "/plan", "/plan_smoothed",
           "/buoy_detections", "/buoy_detections_3d",
           "/other_ship/twist",
           "/task2/opponent_detected",

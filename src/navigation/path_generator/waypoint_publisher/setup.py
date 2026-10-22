@@ -20,6 +20,7 @@ setup(
             "config/task2_bak_waypoints.yaml",
             "config/task3_waypoints.yaml",
             "config/task4_waypoints.yaml",
+            "config/active_path_mux.yaml",
         ]),
     ],
     install_requires=["setuptools"],
@@ -32,6 +33,7 @@ setup(
         "console_scripts": [
             "waypoint_publisher_node = waypoint_publisher.waypoint_publisher_node:main",
             "ground_waypoint_geo_publisher = waypoint_publisher.ground_waypoint_geo_publisher:main",
+            "active_path_mux = waypoint_publisher.active_path_mux:main",
         ],
     },
 )

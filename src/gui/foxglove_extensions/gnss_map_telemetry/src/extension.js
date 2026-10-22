@@ -4,8 +4,10 @@ const BATTERY_PERCENT_TOPIC = "/gui/battery_percent";
 const TF_TOPIC = "/tf";
 const TF_STATIC_TOPIC = "/tf_static";
 const GROUND_WAYPOINT_MARKERS_TOPIC = "/ground_waypoint_markers";
+const ACTIVE_PATH_TOPIC = "/gui/active_path";
 const WORLD_FRAME = "odom";
 const VESSEL_FRAME = "base_link";
+const EARTH_RADIUS_METERS = 6378137;
 
 const PANEL_CSS = `
 .gnss-map-root{height:100%;position:relative;overflow:hidden;background:#15202b}
@@ -93,6 +95,108 @@ function multiplyQuaternions(a, b) {
   };
 }
 
+function rotateVector(rotation, vector) {
+  const q = normalizeQuaternion(rotation);
+  if (!q) return undefined;
+  const u = {x: q.x, y: q.y, z: q.z};
+  const dotUV = u.x * vector.x + u.y * vector.y + u.z * vector.z;
+  const dotUU = u.x * u.x + u.y * u.y + u.z * u.z;
+  const cross = {
+    x: u.y * vector.z - u.z * vector.y,
+    y: u.z * vector.x - u.x * vector.z,
+    z: u.x * vector.y - u.y * vector.x,
+  };
+  return {
+    x: 2 * dotUV * u.x + (q.w * q.w - dotUU) * vector.x + 2 * q.w * cross.x,
+    y: 2 * dotUV * u.y + (q.w * q.w - dotUU) * vector.y + 2 * q.w * cross.y,
+    z: 2 * dotUV * u.z + (q.w * q.w - dotUU) * vector.z + 2 * q.w * cross.z,
+  };
+}
+
+function composeTransforms(a, b) {
+  const rotated = rotateVector(a.rotation, b.translation);
+  if (!rotated) return undefined;
+  return {
+    translation: {
+      x: a.translation.x + rotated.x,
+      y: a.translation.y + rotated.y,
+      z: a.translation.z + rotated.z,
+    },
+    rotation: normalizeQuaternion(multiplyQuaternions(a.rotation, b.rotation)),
+  };
+}
+
+function inverseTransform(transform) {
+  const rotation = {
+    x: -transform.rotation.x,
+    y: -transform.rotation.y,
+    z: -transform.rotation.z,
+    w: transform.rotation.w,
+  };
+  const translation = rotateVector(rotation, {
+    x: -transform.translation.x,
+    y: -transform.translation.y,
+    z: -transform.translation.z,
+  });
+  return translation ? {translation, rotation} : undefined;
+}
+
+function transformBetween(transforms, sourceFrame, targetFrame) {
+  const source = normalizeFrame(sourceFrame);
+  const target = normalizeFrame(targetFrame);
+  if (!source || !target) return undefined;
+  if (source === target) return {
+    translation: {x: 0, y: 0, z: 0},
+    rotation: {x: 0, y: 0, z: 0, w: 1},
+  };
+  const queue = [{frame: source, transform: {
+    translation: {x: 0, y: 0, z: 0},
+    rotation: {x: 0, y: 0, z: 0, w: 1},
+  }}];
+  const visited = new Set([source]);
+  while (queue.length) {
+    const current = queue.shift();
+    for (const [child, edge] of transforms.entries()) {
+      const candidates = [];
+      if (child === current.frame) candidates.push([edge.parent, edge]);
+      if (edge.parent === current.frame) candidates.push([child, inverseTransform(edge)]);
+      for (const [next, step] of candidates) {
+        if (!step || visited.has(next)) continue;
+        const accumulated = composeTransforms(step, current.transform);
+        if (!accumulated) continue;
+        if (next === target) return accumulated;
+        visited.add(next);
+        queue.push({frame: next, transform: accumulated});
+      }
+    }
+  }
+  return undefined;
+}
+
+function pathToGeographicPoints(path, transforms, latitude, longitude, worldFrame = WORLD_FRAME, vesselFrame = VESSEL_FRAME) {
+  if (!path?.poses?.length || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+  const pathToWorld = transformBetween(transforms, path.header?.frame_id, worldFrame);
+  const vesselToWorld = transformBetween(transforms, vesselFrame, worldFrame);
+  if (!pathToWorld || !vesselToWorld) return [];
+  const latitudeRadians = latitude * Math.PI / 180;
+  const cosineLatitude = Math.cos(latitudeRadians);
+  if (Math.abs(cosineLatitude) < 1e-8) return [];
+  return path.poses.flatMap((stamped) => {
+    const position = stamped.pose?.position;
+    if (![position?.x, position?.y].every(Number.isFinite)) return [];
+    const worldPoint = rotateVector(pathToWorld.rotation, {
+      x: position.x, y: position.y, z: Number.isFinite(position.z) ? position.z : 0,
+    });
+    if (!worldPoint) return [];
+    const east = pathToWorld.translation.x + worldPoint.x - vesselToWorld.translation.x;
+    const north = pathToWorld.translation.y + worldPoint.y - vesselToWorld.translation.y;
+    return [[
+      latitude + (north / EARTH_RADIUS_METERS) * 180 / Math.PI,
+      longitude + (east / (EARTH_RADIUS_METERS * cosineLatitude)) * 180 / Math.PI,
+    ]];
+  });
+}
+
 function resolveOrientation(transforms, worldFrame, vesselFrame) {
   const rotations = [];
   const visited = new Set();
@@ -172,11 +276,18 @@ function initGnssMapTelemetry(context) {
   const state = {};
   const transforms = new Map();
   const waypointMarkers = new Map();
+  const activePathPoints = [];
   let marker;
   let waypointRoute;
   let activeWaypointTask = "";
   let centered = false;
   let waypointSignature = "";
+  let activePathLayer;
+  let activePathCount = 0;
+  let activePathMessage;
+  let mapPoseChanged = false;
+  let activePathUpdated = false;
+  let lastPathProjectionMs = 0;
 
   function updateTransforms(message) {
     for (const stamped of message?.transforms || []) {
@@ -184,9 +295,24 @@ function initGnssMapTelemetry(context) {
       const child = normalizeFrame(stamped.child_frame_id);
       const rotation = normalizeQuaternion(stamped.transform?.rotation);
       const translation = stamped.transform?.translation;
-      if (parent && child && rotation && Number.isFinite(translation?.x) && Number.isFinite(translation?.y)) {
+      if (parent && child && rotation && [translation?.x, translation?.y, translation?.z].every(Number.isFinite)) {
         transforms.set(child, {parent, rotation, translation});
       }
+    }
+  }
+
+  function updateActivePath(message) {
+    activePathMessage = message;
+    activePathPoints.splice(0, activePathPoints.length, ...pathToGeographicPoints(
+      message, transforms, state.latitude, state.longitude,
+    ));
+    activePathCount = activePathPoints.length;
+    if (activePathLayer) map.removeLayer(activePathLayer);
+    activePathLayer = undefined;
+    if (activePathPoints.length > 1) {
+      activePathLayer = L.polyline(activePathPoints, {
+        color: "#ff7a18", weight: 4, opacity: 0.95, lineCap: "round", lineJoin: "round", interactive: false,
+      }).addTo(map);
     }
   }
 
@@ -291,12 +417,14 @@ function initGnssMapTelemetry(context) {
       '<div class="gnss-telemetry-separator">',
       `TASK&nbsp; ${activeWaypointTask || "--"}</div>`,
       `WP&nbsp;&nbsp;&nbsp; ${waypointMarkers.size}</div>`,
+      `PATH&nbsp; ${activePathCount}</div>`,
     ].join("");
   }
 
   context.subscribe([
     {topic: FIX_TOPIC}, {topic: SPEED_TOPIC}, {topic: BATTERY_PERCENT_TOPIC},
     {topic: TF_TOPIC}, {topic: TF_STATIC_TOPIC}, {topic: GROUND_WAYPOINT_MARKERS_TOPIC},
+    {topic: ACTIVE_PATH_TOPIC},
   ]);
   context.watch("currentFrame");
   context.onRender = (renderState, done) => {
@@ -306,17 +434,30 @@ function initGnssMapTelemetry(context) {
         if (event.topic === FIX_TOPIC) {
           if (typeof message.latitude === "number") state.latitude = message.latitude;
           if (typeof message.longitude === "number") state.longitude = message.longitude;
+          mapPoseChanged = true;
         } else if (event.topic === SPEED_TOPIC && typeof message.data === "number") {
           state.speedMps = message.data;
         } else if (event.topic === BATTERY_PERCENT_TOPIC && typeof message.data === "number") {
           state.batteryPercent = message.data;
         } else if (event.topic === TF_TOPIC || event.topic === TF_STATIC_TOPIC) {
           updateTransforms(message);
+          mapPoseChanged = true;
         } else if (event.topic === GROUND_WAYPOINT_MARKERS_TOPIC) {
           updateWaypointMarkers(message);
+        } else if (event.topic === ACTIVE_PATH_TOPIC) {
+          activePathMessage = message;
+          mapPoseChanged = true;
+          activePathUpdated = true;
         }
       }
       updateMarker();
+      const now = Date.now();
+      if (mapPoseChanged && activePathMessage && (activePathUpdated || now - lastPathProjectionMs >= 100)) {
+        updateActivePath(activePathMessage);
+        mapPoseChanged = false;
+        activePathUpdated = false;
+        lastPathProjectionMs = now;
+      }
       // MarkerArray is transient-local, but re-applying it also handles a
       // GNSS fix arriving after the ground-side waypoint list.
       for (const event of renderState.currentFrame || []) {
@@ -447,4 +588,6 @@ module.exports = {
   normalizeQuaternion,
   quaternionToBearingDegrees,
   resolveOrientation,
+  transformBetween,
+  pathToGeographicPoints,
 };
