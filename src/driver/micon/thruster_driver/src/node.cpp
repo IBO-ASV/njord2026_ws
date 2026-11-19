@@ -111,9 +111,6 @@ ThrusterDriverNode::ThrusterDriverNode(const rclcpp::NodeOptions & options)
   deadzone_pos_ = this->declare_parameter<double>("static_map.deadzone_pos", 0.0);
   deadzone_neg_ = this->declare_parameter<double>("static_map.deadzone_neg", 0.0);
 
-  parameter_callback_handle_ = this->add_on_set_parameters_callback(
-    std::bind(&ThrusterDriverNode::onSetParameters, this, std::placeholders::_1));
-
   duty_resolution_ = this->declare_parameter<int>("duty_resolution", 1000);
 
   loadThrusterConfigs();
@@ -130,6 +127,12 @@ ThrusterDriverNode::ThrusterDriverNode(const rclcpp::NodeOptions & options)
     this->declare_parameter<std::string>("topics.feedback_odometry", "/odometry/filtered/local");
   const std::string sim_command_topic =
     this->declare_parameter<std::string>("topics.sim_thruster_command", "/thruster_command");
+
+  // Register the live-update callback after startup-only parameters and topics
+  // have consumed their YAML overrides. The callback intentionally rejects
+  // startup-only fields such as duty_resolution.
+  parameter_callback_handle_ = this->add_on_set_parameters_callback(
+    std::bind(&ThrusterDriverNode::onSetParameters, this, std::placeholders::_1));
 
   pub_thruster_command_ =
     this->create_publisher<std_msgs::msg::Float32MultiArray>(sim_command_topic, 10);

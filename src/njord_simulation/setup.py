@@ -1,0 +1,21 @@
+from setuptools import setup
+
+package_name = "njord_simulation"
+
+setup(
+    name=package_name,
+    version="0.1.0",
+    packages=[],
+    data_files=[
+        ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
+        ("share/" + package_name, ["package.xml", "README.md"]),
+        ("share/" + package_name + "/launch", ["launch/simulation.launch.py"]),
+    ],
+    install_requires=["setuptools"],
+    zip_safe=True,
+    maintainer="osw",
+    maintainer_email="oswystk15662@keio.jp",
+    description="Sim-only entry point for the existing Njord Task 1 stack.",
+    license="Apache-2.0",
+    entry_points={},
+)
