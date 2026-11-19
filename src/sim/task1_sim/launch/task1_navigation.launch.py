@@ -11,6 +11,7 @@ import yaml
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction, SetLaunchConfiguration
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from nav2_common.launch import RewrittenYaml
 from launch_ros.actions import Node
@@ -81,6 +82,7 @@ def generate_launch_description():
         DeclareLaunchArgument("nav_through_poses_bt_xml"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         DeclareLaunchArgument("autostart", default_value="true"),
+        DeclareLaunchArgument("start_lifecycle_manager", default_value="true"),
         OpaqueFunction(function=_configure_bt_xmls),
         Node(package="nav2_controller", executable="controller_server",
              name="controller_server", output="screen", parameters=params,
@@ -115,5 +117,5 @@ def generate_launch_description():
                  "autostart": autostart,
                  "node_names": lifecycle_nodes,
                  "use_sim_time": use_sim_time,
-             }]),
+             }], condition=IfCondition(LaunchConfiguration("start_lifecycle_manager"))),
     ])

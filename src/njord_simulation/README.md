@@ -72,8 +72,9 @@ ros2 launch njord_simulation navigation.launch.py
 ```
 
 This launch includes simulation.launch.py; do not start both launch files at
-once. It starts Nav2 after five seconds and the existing Task 1 waypoint
-publisher after eight seconds. The waypoint publisher reads
+once. It starts Nav2 after five seconds, delays lifecycle transitions until the Nav2
+processes have started (18 seconds), and starts the waypoint publisher after
+23 seconds. The waypoint publisher reads
 waypoint_publisher/config/task1_waypoints.yaml unchanged and sends its
 NavigateThroughPoses goal through the existing /fromLL service.
 
@@ -83,8 +84,9 @@ latitude/longitude and relative ENU position. The existing Task 1 Humble Nav2
 parameters, planner, controller, smoother, behavior tree and waypoint action are reused. Nav2 velocity flows through
 controller -> velocity smoother -> collision monitor -> twist_mux -> existing
 thruster_driver -> hull dynamics. For this direct smoke path, Nav2 reads the
-hull simulator's /odom truth estimate. use_sim_time remains false because this
-simulator does not publish /clock.
+hull simulator's /odom truth estimate. Its simulation-only global costmap uses
+a rolling free-space window because this setup has no static map server.
+use_sim_time remains false because this simulator does not publish /clock.
 
 Inspect /navigate_through_poses, /plan, /cmd_vel_nav, /cmd_vel, and /odom; RViz2
 can show route markers on /sim/task1_gps_waypoint_markers. This is the first
@@ -112,7 +114,9 @@ No Gazebo packages were added because Garden/Humble would mix an older, non-defa
 - The existing Task 1/Nav2 stack depends on twist_mux. It was installed as a
   small ROS package prerequisite in WSL; no existing packages were removed or
   upgraded.
-- In the Step 6 smoke run, the simulated sensor/control processes and Nav2 nodes started; the waypoint publisher loaded all four route points and Nav2 accepted its `NavigateThroughPoses` goal. The lifecycle manager logged an initial state-change failure, and independent `ros2 node list` / `ros2 topic list` queries timed out. Therefore goal completion, closed-loop motion and the ROS CLI graph are not verified. Check that each terminal sources the same overlays and has matching `ROS_DOMAIN_ID` / `RMW_IMPLEMENTATION`; investigate lifecycle startup before relying on route arrival.
+- In the Step 6 smoke run, the simulated sensor/control processes and Nav2 nodes started; the waypoint publisher loaded all four route points and Nav2 accepted its `NavigateThroughPoses` goal. An initial lifecycle-manager run exposed a startup race: its state-change request
+arrived while the controller was still constructing. The simulation launch now
+delays lifecycle transitions; confirm this resolves it. Independent `ros2 node list` / `ros2 topic list` queries timed out. Therefore goal completion, closed-loop motion and the ROS CLI graph are not verified. Check that each terminal sources the same overlays and has matching `ROS_DOMAIN_ID` / `RMW_IMPLEMENTATION`; investigate lifecycle startup before relying on route arrival.
 
 ## Remaining work
 

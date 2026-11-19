@@ -30,6 +30,9 @@ def _nav2_params_with_truth_odom(task1_share):
     # This Step 6 harness uses the dynamics node truth odometry directly.
     # Nav2 still uses the repository's planner, controller, smoother and BT.
     params["bt_navigator"]["ros__parameters"]["odom_topic"] = "/odom"
+    # This open-water simulation has no static map layer. A rolling global
+    # window keeps its free-space costmap centered on the hull as it moves.
+    params["global_costmap"]["global_costmap"]["ros__parameters"]["rolling_window"] = True
     with tempfile.NamedTemporaryFile(
         mode="w", prefix="njord_step6_nav2_", suffix=".yaml", delete=False
     ) as stream:
@@ -108,7 +111,32 @@ def generate_launch_description():
             ),
             "use_sim_time": "false",
             "autostart": "true",
+            "start_lifecycle_manager": "false",
         }.items(),
+    )
+
+    # Let each lifecycle node finish constructing plugins/costmaps before
+    # sending configure transitions; under WSL the controller's get_state
+    # service appears while its constructor is still initializing.
+    lifecycle_manager = Node(
+        package="nav2_lifecycle_manager",
+        executable="lifecycle_manager",
+        name="lifecycle_manager_navigation",
+        output="screen",
+        parameters=[{
+            "autostart": True,
+            "node_names": [
+                "controller_server",
+                "smoother_server",
+                "planner_server",
+                "behavior_server",
+                "velocity_smoother",
+                "collision_monitor",
+                "bt_navigator",
+                "waypoint_follower",
+            ],
+            "use_sim_time": False,
+        }],
     )
 
     waypoint_launch = IncludeLaunchDescription(
@@ -130,5 +158,6 @@ def generate_launch_description():
         navsat_transform,
         twist_mux,
         TimerAction(period=5.0, actions=[nav2_launch]),
-        TimerAction(period=8.0, actions=[waypoint_launch]),
+        TimerAction(period=18.0, actions=[lifecycle_manager]),
+        TimerAction(period=23.0, actions=[waypoint_launch]),
     ])
