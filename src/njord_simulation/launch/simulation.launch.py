@@ -81,6 +81,16 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument(
+                "gps_origin_lat",
+                default_value="34.5456883",
+                description="Latitude at the simulated map origin, matching Task 1 YAML GPS point 1.",
+            ),
+            DeclareLaunchArgument(
+                "gps_origin_lon",
+                default_value="135.5071568",
+                description="Longitude at the simulated map origin, matching Task 1 YAML GPS point 1.",
+            ),
+            DeclareLaunchArgument(
                 "sim_true_north_yaw_rad",
                 default_value="1.0471975511965976",
                 description="True-north angle in the simulator map frame, in radians.",

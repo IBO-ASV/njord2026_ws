@@ -40,10 +40,12 @@ The machine was confirmed as Ubuntu 22.04.5 with ROS 2 Humble. The existing proj
 ```bash
 cd ~/njord_simulation_worktree
 source /opt/ros/humble/setup.bash
+sudo apt install ros-humble-twist-mux
 source ~/njord2026_ws/install/setup.bash
 colcon build --symlink-install \
-  --base-paths src/njord_simulation src/driver/micon/thruster_driver \
-  --packages-select njord_simulation thruster_driver
+  --base-paths src/njord_simulation src/sim/sensor_sim_with_noise \
+    src/driver/micon/thruster_driver \
+  --packages-select njord_simulation sensor_sim_with_noise thruster_driver
 source install/setup.bash
 ros2 launch njord_simulation simulation.launch.py
 ```
@@ -59,6 +61,36 @@ ros2 run tf2_tools view_frames
 ```
 
 RViz2 can display the `world`, `map`, `odom`, and `base_link` frames along with the robot model.
+
+## Step 6: Task 1 GPS route with Nav2
+
+Build the launch entry point above, source the resulting overlay, and start the
+simulation with the existing Task 1 Nav2 stack and GPS waypoint publisher:
+
+```bash
+ros2 launch njord_simulation navigation.launch.py
+```
+
+This launch includes simulation.launch.py; do not start both launch files at
+once. It starts Nav2 after five seconds and the existing Task 1 waypoint
+publisher after eight seconds. The waypoint publisher reads
+waypoint_publisher/config/task1_waypoints.yaml unchanged and sends its
+NavigateThroughPoses goal through the existing /fromLL service.
+
+The first GPS point in that YAML is loaded as the origin for both the simulated
+GNSS and robot_localization datum. Every waypoint therefore keeps its source
+latitude/longitude and relative ENU position. The existing Task 1 Humble Nav2
+parameters, planner, controller, smoother, behavior tree and waypoint action are reused. Nav2 velocity flows through
+controller -> velocity smoother -> collision monitor -> twist_mux -> existing
+thruster_driver -> hull dynamics. For this direct smoke path, Nav2 reads the
+hull simulator's /odom truth estimate. use_sim_time remains false because this
+simulator does not publish /clock.
+
+Inspect /navigate_through_poses, /plan, /cmd_vel_nav, /cmd_vel, and /odom; RViz2
+can show route markers on /sim/task1_gps_waypoint_markers. This is the first
+Nav2 wiring stage. The current Nav2 costmaps are configured for /sim_obstacles
+and /virtual_obstacles PointCloud2 input; this launch does not synthesize LiDAR
+clouds, so LiDAR-based obstacle avoidance is not validated by this route run.
 
 ## Time and frame policy
 
@@ -76,15 +108,25 @@ No Gazebo packages were added because Garden/Humble would mix an older, non-defa
 
 ## Troubleshooting
 
-- The full repository dependency build currently fails at `njord_platform` because this WSL environment has no CUDA Toolkit `nvcc`. The focused build command above uses the existing project overlay and builds only the simulation entry point and thruster driver.
-- The existing Task 1/Nav2 launch currently needs the missing `twist_mux` ROS package in this WSL environment.
-- In this machine smoke run, all six launch processes started, but `ros2 node list` and `ros2 topic echo` did not discover the graph before timeout. The ROS graph and command-to-motion path are therefore not confirmed here. Check that every terminal sources the same ROS and workspace overlays and has matching `ROS_DOMAIN_ID` and `RMW_IMPLEMENTATION`. Process startup alone does not verify simulation behavior.
+- The full repository dependency build currently fails at `njord_platform` because this WSL environment has no CUDA Toolkit `nvcc`. The focused build command above uses the existing project overlay and builds the simulation entry point, sensor launch and thruster driver.
+- The existing Task 1/Nav2 stack depends on twist_mux. It was installed as a
+  small ROS package prerequisite in WSL; no existing packages were removed or
+  upgraded.
+- In the Step 6 smoke run, the simulated sensor/control processes and Nav2 nodes started; the waypoint publisher loaded all four route points and Nav2 accepted its `NavigateThroughPoses` goal. The lifecycle manager logged an initial state-change failure, and independent `ros2 node list` / `ros2 topic list` queries timed out. Therefore goal completion, closed-loop motion and the ROS CLI graph are not verified. Check that each terminal sources the same overlays and has matching `ROS_DOMAIN_ID` / `RMW_IMPLEMENTATION`; investigate lifecycle startup before relying on route arrival.
 
 ## Remaining work
 
-1. Use Nav2 with this hull and tune MPPI to the simplified dynamics. The repository's Task 1/Nav2 configuration is already present, but its launch currently needs the missing `twist_mux` package in this WSL environment.
-2. Replace the current Task 1 simulated detections with a PointCloud2 source to exercise the existing LiDAR perception/costmap path.
-3. Add a VRX Humble/Garden environment separately, then validate the thrust and sensor adapters against the actual upstream model.
-4. Add competition gate and docking scenes after Nav2, PointCloud2 and TF contracts are verified.
+1. Verify Nav2 lifecycle activation, /fromLL coordinate conversion, route
+   planning and closed-loop arrival in this WSL setup. Tune the existing RPP
+   controller only after observing the simulated run; the Humble Task 1 profile
+   does not use MPPI.
+2. Add a PointCloud2 source or bridge simulated detections into the configured
+   Nav2 costmap inputs, then verify obstacle avoidance.
+3. Add the VRX marine scene separately if 3D buoy, camera and LiDAR rendering
+   is needed; validate its actual interfaces before adapting thrusters/sensors.
+4. Add gate and docking scenarios after the route and obstacle contracts are
+   verified.
 
-The simulation entry point created here covers hull motion and sensor topics. It does not yet claim to validate Nav2 obstacle avoidance, Gazebo, or competition tasks end to end.
+Nav2 is now wired to the existing route and hull simulator. Startup alone does
+not establish successful planning, waypoint arrival, obstacle avoidance, or
+competition task completion; those depend on runtime verification.

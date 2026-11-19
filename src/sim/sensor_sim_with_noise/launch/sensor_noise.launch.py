@@ -19,6 +19,16 @@ def generate_launch_description():
         default_value='/wit/imu',
         description='Output topic for the simulated IMU message',
     )
+    gps_origin_lat_arg = DeclareLaunchArgument(
+        'gps_origin_lat',
+        default_value='35.652832',
+        description='Latitude at sim map origin (degrees)',
+    )
+    gps_origin_lon_arg = DeclareLaunchArgument(
+        'gps_origin_lon',
+        default_value='139.839478',
+        description='Longitude at sim map origin (degrees)',
+    )
     true_north_yaw_arg = DeclareLaunchArgument(
         'true_north_yaw_rad',
         default_value='1.5707963267948966',
@@ -30,6 +40,10 @@ def generate_launch_description():
         executable='gnss_noise_simulator',
         name='gnss_noise_simulator',
         parameters=[config_file, {
+            'gps_origin_lat': ParameterValue(
+                LaunchConfiguration('gps_origin_lat'), value_type=float),
+            'gps_origin_lon': ParameterValue(
+                LaunchConfiguration('gps_origin_lon'), value_type=float),
             'true_north_yaw_rad': ParameterValue(
                 LaunchConfiguration('true_north_yaw_rad'), value_type=float),
         }],
@@ -57,6 +71,8 @@ def generate_launch_description():
     return LaunchDescription([
         fix_topic_arg,
         imu_topic_arg,
+        gps_origin_lat_arg,
+        gps_origin_lon_arg,
         true_north_yaw_arg,
         gnss_sim_node,
         imu_sim_node,
