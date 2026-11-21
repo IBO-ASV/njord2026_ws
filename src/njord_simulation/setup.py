@@ -5,13 +5,18 @@ package_name = "njord_simulation"
 setup(
     name=package_name,
     version="0.1.0",
-    packages=[],
+    packages=["njord_simulation"],
+    package_dir={"": "."},
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml", "README.md"]),
         (
             "share/" + package_name + "/launch",
-            ["launch/simulation.launch.py", "launch/navigation.launch.py"],
+            [
+                "launch/simulation.launch.py",
+                "launch/navigation.launch.py",
+                "launch/vrx_sensors.launch.py",
+            ],
         ),
     ],
     install_requires=["setuptools"],
@@ -20,5 +25,9 @@ setup(
     maintainer_email="oswystk15662@keio.jp",
     description="Sim-only entry point for the existing Njord Task 1 stack.",
     license="Apache-2.0",
-    entry_points={},
+    entry_points={
+        "console_scripts": [
+            "vrx_sensor_adapter = njord_simulation.vrx_sensor_adapter:main",
+        ],
+    },
 )

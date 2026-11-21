@@ -30,9 +30,14 @@ def _nav2_params_with_truth_odom(task1_share):
     # This Step 6 harness uses the dynamics node truth odometry directly.
     # Nav2 still uses the repository's planner, controller, smoother and BT.
     params["bt_navigator"]["ros__parameters"]["odom_topic"] = "/odom"
-    # This open-water simulation has no static map layer. A rolling global
-    # window keeps its free-space costmap centered on the hull as it moves.
-    params["global_costmap"]["global_costmap"]["ros__parameters"]["rolling_window"] = True
+    # The Task 1 YAML defines fixed free-space bounds that contain the full
+    # GPS route. Keep that map extent so waypoint bounds do not move with odom.
+    params["global_costmap"]["global_costmap"]["ros__parameters"]["rolling_window"] = False
+    # The first moving waypoint is about 6 m from WP1. A 10 m local window
+    # clips it at startup, so this harness uses a 20 m square rolling window.
+    local = params["local_costmap"]["local_costmap"]["ros__parameters"]
+    local["width"] = 20
+    local["height"] = 20
     with tempfile.NamedTemporaryFile(
         mode="w", prefix="njord_step6_nav2_", suffix=".yaml", delete=False
     ) as stream:
@@ -150,6 +155,9 @@ def generate_launch_description():
             "waypoint_marker_topic": "/sim/task1_gps_waypoint_markers",
             "nav2_goal_tolerance_m": "2.0",
             "show_waypoint_route_line": "true",
+            # The simulated hull starts at GPS WP1, so start action execution
+            # at WP2 rather than asking Nav2 to navigate to its current pose.
+            "start_competition_waypoint": "2",
         }.items(),
     )
 

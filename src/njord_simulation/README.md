@@ -76,7 +76,9 @@ once. It starts Nav2 after five seconds, delays lifecycle transitions until the 
 processes have started (18 seconds), and starts the waypoint publisher after
 23 seconds. The waypoint publisher reads
 waypoint_publisher/config/task1_waypoints.yaml unchanged and sends its
-NavigateThroughPoses goal through the existing /fromLL service.
+NavigateThroughPoses goal through the existing /fromLL service. The simulated
+hull starts at WP1, so this launch starts action execution from WP2; it does not
+alter waypoint coordinates or the route geometry.
 
 The first GPS point in that YAML is loaded as the origin for both the simulated
 GNSS and robot_localization datum. Every waypoint therefore keeps its source
@@ -85,7 +87,8 @@ parameters, planner, controller, smoother, behavior tree and waypoint action are
 controller -> velocity smoother -> collision monitor -> twist_mux -> existing
 thruster_driver -> hull dynamics. For this direct smoke path, Nav2 reads the
 hull simulator's /odom truth estimate. Its simulation-only global costmap uses
-a rolling free-space window because this setup has no static map server.
+fixed free-space bounds from the Task 1 configuration. The local costmap is
+enlarged to 20 m to contain the first route segment.
 use_sim_time remains false because this simulator does not publish /clock.
 
 Inspect /navigate_through_poses, /plan, /cmd_vel_nav, /cmd_vel, and /odom; RViz2
@@ -100,13 +103,70 @@ This minimal simulator uses ROS wall time: its dynamics/sensor code does not pub
 
 The single moving transform authority is the hull dynamics node for `odom -> base_link`. Do not run a second dynamics node or publish the same transform from an EKF. The current localization launches use the simulator TF plus filtered odometry as configured in `task1_sim`.
 
-## Simulator recommendation
+## VRX sensor simulation
 
-The current ROS-native simulator is the best first step for reusing Njord control code, and it avoids changing the existing OS installation. It is a simplified 2D hull model, not a 3D marine simulator. It does not produce a Gazebo LiDAR `PointCloud2`, camera images, or visual water/obstacle scenes.
+The VRX Humble branch is built in the separate `~/vrx_humble_ws` overlay using
+Gazebo Garden 7.9 and ROS 2 Humble. It adds a 3D WAM-V scene and publishes
+simulated camera, LiDAR, GNSS and IMU data. This is a sensor/integration harness;
+the Nav2 Task 1 route launch above still uses the light ROS-native hull model.
 
-VRX is the preferred next simulator for 3D water scenes, buoys, camera/LiDAR rendering and docking geometry. Upstream VRX's `humble` branch uses Gazebo Garden with ROS 2 Humble. The current VRX default has moved to Gazebo Harmonic and ROS 2 Jazzy. Current Gazebo compatibility documentation identifies Fortress as Humble's supported pairing; Garden/Humble requires a non-default integration route and is an older release. The WSL installation currently has no Gazebo, `ros_gz`, or Docker. It has an NVIDIA GeForce RTX 3060 Ti.
+VRX's default Sydney world reports its own Australia GPS coordinates. The
+`vrx_sensors.launch.py` adapter anchors the first received VRX GNSS fix to
+waypoint 1 read from `waypoint_publisher/config/task1_waypoints.yaml`. It adds
+that same constant offset to all later fixes, so the YAML stays unchanged and
+all waypoint-to-waypoint geographic deltas remain intact.
 
-No Gazebo packages were added because Garden/Humble would mix an older, non-default simulator integration into the existing ROS install. Keep a future VRX build in a separate WSL distro or pinned container. Before writing its adapter, inspect the selected VRX commit's actual WAM-V command topics, sensor frames and odometry source. Map the confirmed interfaces to Njord's `/cmd_vel`, four-element Newton `/thruster_command`, `/odom`, sensor topics and TF without guessing topic names or creating duplicate TF publishers.
+The adapter relays verified sensor messages to Njord input topics:
+
+| Sensor | VRX source | Njord topic |
+| --- | --- | --- |
+| GNSS | `/wamv/sensors/gps/gps/fix` | `/sensor/vehicle_gnss/fix/raw` (rebased to YAML WP1) |
+| IMU | `/wamv/sensors/imu/imu/data` | `/wit/imu` |
+| LiDAR PointCloud2 | `/wamv/sensors/lidars/lidar_wamv_sensor/points` | `/livox/lidar` and `/sim_obstacles` |
+| Cameras | `/wamv/sensors/cameras/front_left_camera_sensor/optical/image_raw` and the other `.../optical/image_raw` topics | VRX topics remain available directly |
+
+Build and start it in WSL:
+
+~~~
+source /opt/ros/humble/setup.bash
+source ~/njord2026_ws/install/setup.bash
+source ~/vrx_humble_ws/install/setup.bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+cd ~/njord_simulation_worktree
+colcon build --symlink-install --base-paths src/njord_simulation --packages-select njord_simulation
+source install/setup.bash
+ros2 launch njord_simulation vrx_sensors.launch.py
+~~~
+
+Cyclone DDS avoids the Fast DDS shared-memory port errors observed when VRX was
+run alongside the existing WSL ROS processes. Keep the same
+`RMW_IMPLEMENTATION` in terminals used to inspect or subscribe to VRX topics.
+The headless launch is resource-intensive on this PC; use `headless:=True` and
+stop it with Ctrl-C when finished.
+
+Check live messages from another sourced terminal:
+
+~~~
+ros2 topic hz /sensor/vehicle_gnss/fix/raw
+ros2 topic hz /wit/imu
+ros2 topic hz /livox/lidar
+ros2 topic hz /sim_obstacles
+ros2 topic hz /wamv/sensors/cameras/front_left_camera_sensor/optical/image_raw
+~~~
+
+The Task 1 Nav2 launch and VRX sensor launch are separate modes. Do not launch
+`navigation.launch.py` alongside `vrx_sensors.launch.py`: the former starts its
+own ROS-native hull and sensor simulator. The VRX launch currently verifies and
+relays sensor streams; its WAM-V thruster dynamics are not yet connected to the
+Njord `thruster_driver` or the Task 1 Nav2 control loop. Nav2 route startup and
+waypoint relative geometry remain available in the ROS-native Step 6 launch.
+
+VRX Humble uses Gazebo Garden, while Garden is an older, end-of-life Gazebo
+release. Keep its packages in the separate VRX overlay; do not source Jazzy or
+install Harmonic packages into this Humble environment. VRX is Gazebo-based,
+not Unity-based. Unity assets or documentation do not directly configure the
+VRX worlds or ROS bridge.
+
 
 ## Troubleshooting
 
@@ -114,22 +174,19 @@ No Gazebo packages were added because Garden/Humble would mix an older, non-defa
 - The existing Task 1/Nav2 stack depends on twist_mux. It was installed as a
   small ROS package prerequisite in WSL; no existing packages were removed or
   upgraded.
-- In the Step 6 smoke run, the simulated sensor/control processes and Nav2 nodes started; the waypoint publisher loaded all four route points and Nav2 accepted its `NavigateThroughPoses` goal. An initial lifecycle-manager run exposed a startup race: its state-change request
-arrived while the controller was still constructing. The simulation launch now
-delays lifecycle transitions; confirm this resolves it. Independent `ros2 node list` / `ros2 topic list` queries timed out. Therefore goal completion, closed-loop motion and the ROS CLI graph are not verified. Check that each terminal sources the same overlays and has matching `ROS_DOMAIN_ID` / `RMW_IMPLEMENTATION`; investigate lifecycle startup before relying on route arrival.
+- The Step 6 run started the simulated sensor/control processes and Nav2 nodes, activated the lifecycle-managed Nav2 nodes, loaded the four YAML route points, and accepted the `NavigateThroughPoses` goal from WP2. During execution the controller repeatedly reported `Resulting plan has 0 poses in it`; Nav2 aborted/recovered and the hull drifted outside the configured map bounds. Goal completion and closed-loop route following are **not verified**. This is the current Step 6 blocker; do not treat node startup or goal acceptance as route success.
 
 ## Remaining work
 
-1. Verify Nav2 lifecycle activation, /fromLL coordinate conversion, route
-   planning and closed-loop arrival in this WSL setup. Tune the existing RPP
-   controller only after observing the simulated run; the Humble Task 1 profile
-   does not use MPPI.
-2. Add a PointCloud2 source or bridge simulated detections into the configured
-   Nav2 costmap inputs, then verify obstacle avoidance.
-3. Add the VRX marine scene separately if 3D buoy, camera and LiDAR rendering
-   is needed; validate its actual interfaces before adapting thrusters/sensors.
-4. Add gate and docking scenarios after the route and obstacle contracts are
-   verified.
+1. Diagnose the empty-plan Nav2 controller failure and verify route planning
+   and closed-loop arrival. The Humble Task 1 profile uses Regulated Pure Pursuit,
+   not MPPI.
+2. Connect VRX WAM-V thruster dynamics and odometry to the Njord control loop;
+   the VRX sensors currently run in a separate sensor bringup.
+3. Feed the VRX PointCloud2 data into Nav2 costmaps and verify obstacle
+   avoidance end to end.
+4. Add gate and docking scenarios after route following and obstacle avoidance
+   are verified.
 
 Nav2 is now wired to the existing route and hull simulator. Startup alone does
 not establish successful planning, waypoint arrival, obstacle avoidance, or
