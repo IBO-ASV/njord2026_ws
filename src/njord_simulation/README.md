@@ -38,8 +38,34 @@ The persistent default training layout is
 the primary vessel pose, optional other WAM-V poses, colored collision-enabled
 buoys, and rectangular collision-enabled quay segments. All positions are
 Gazebo ENU meters and yaw is radians. Edit this file and restart VRX to load
-a repeatable scenario. Other vessels are passive WAM-V models; autonomous
-traffic behavior is not implemented yet.
+a repeatable scenario. `other_vessels` spawns additional VRX WAM-Vs.
+
+For competition traffic that follows a timed, straight, constant-speed track,
+use `traffic_vessels` instead. Each entry sets its start pose, optional mesh,
+collision box, start delay, speed in m/s and duration in seconds. This is a
+kinematic Gazebo model moved through the world pose service; it does not run
+thruster, wave or hull dynamics. If `mesh` is omitted, a simple placeholder
+hull is shown. Put a custom `.dae` or `.obj` file in the Njord package and
+reference it relative to the scenario YAML. The visual mesh is separate from
+the simplified collision box used for sensor / contact geometry.
+
+Example entry (replace `traffic_vessels: []` in the YAML with this list):
+
+```yaml
+traffic_vessels:
+  - name: competitor_1
+    mesh: ../../models/competitor_vessel/meshes/hull.dae
+    mesh_scale: [1.0, 1.0, 1.0]
+    collision_size: [6.0, 2.0, 1.0]
+    xyz: [-520.0, 177.0, 0.0]
+    yaw: 1.0                 # heading in radians
+    motion:
+      start_delay_s: 5.0
+      speed_mps: 1.2
+      duration_s: 45.0
+```
+
+The model starts at `xyz`, moves along `yaw` after the delay, and remains at the endpoint when the duration expires. The mesh is only its visible shape; `collision_size` controls the simplified box seen by collision sensors.
 
 The default scene includes a red/green gate and a short quay near the WAM-V.
 Gazebo's scene editor can be used for visual exploration; for repeatable

@@ -32,6 +32,7 @@ setup(
     entry_points={
         "console_scripts": [
             "vrx_sensor_adapter = njord_simulation.vrx_sensor_adapter:main",
+            "straight_line_vessel = njord_simulation.straight_line_vessel:main",
         ],
     },
 )

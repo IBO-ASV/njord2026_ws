@@ -1,8 +1,10 @@
+import html
 import os
 import re
 import tempfile
 
 import yaml
+from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, TimerAction
@@ -70,6 +72,44 @@ def _object_sdf(item, kind):
     </model></sdf>"""
 
 
+
+def _traffic_sdf(item, scenario_file):
+    mesh = item.get("mesh", "")
+    if mesh:
+        mesh_path = Path(mesh)
+        if not mesh_path.is_absolute():
+            mesh_path = Path(scenario_file).resolve().parent / mesh_path
+        if not mesh_path.is_file():
+            raise FileNotFoundError(f"Traffic vessel mesh not found: {mesh_path}")
+        mesh_uri = html.escape(mesh_path.resolve().as_uri(), quote=True)
+        scale = item.get("mesh_scale", [1.0, 1.0, 1.0])
+        if not isinstance(scale, list) or len(scale) != 3:
+            raise ValueError("mesh_scale must contain [x, y, z]")
+        sx, sy, sz = [float(value) for value in scale]
+        visual = f"<mesh><uri>{mesh_uri}</uri><scale>{sx} {sy} {sz}</scale></mesh>"
+        visual_material = ""
+    else:
+        visual = "<box><size>5.0 2.0 0.8</size></box>"
+        visual_material = (
+            "<material><ambient>0.12 0.18 0.22 1</ambient>"
+            "<diffuse>0.12 0.18 0.22 1</diffuse></material>"
+        )
+    collision = item.get("collision_size", [5.0, 2.0, 1.0])
+    if not isinstance(collision, list) or len(collision) != 3:
+        raise ValueError("collision_size must contain [length, width, height]")
+    cx, cy, cz = [float(value) for value in collision]
+    if min(cx, cy, cz) <= 0:
+        raise ValueError("collision_size values must be positive")
+    return f"""<sdf version='1.9'><model name='{_name(item.get('name', ''), 'traffic_vessels.name')}'>
+      <static>false</static><link name='base_link'>
+        <kinematic>true</kinematic><gravity>false</gravity>
+        <inertial><mass>100</mass><inertia><ixx>100</ixx><iyy>100</iyy><izz>100</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name='hull_visual'><geometry>{visual}</geometry>{visual_material}</visual>
+        <collision name='hull_collision'><geometry><box><size>{cx} {cy} {cz}</size></box></geometry></collision>
+      </link></model></sdf>"""
+
+
 def setup_vrx(context):
     scenario_file = LaunchConfiguration("scenario").perform(context)
     with open(scenario_file, encoding="utf-8") as stream:
@@ -123,9 +163,37 @@ def setup_vrx(context):
         name="vrx_sensor_adapter", output="screen",
         parameters=[{"use_sim_time": True, "gps_origin_lat": lat, "gps_origin_lon": lon}],
     )
+    traffic = scenario.get("traffic_vessels", [])
+    traffic_spawns = []
+    motion_nodes = []
+    if traffic:
+        for vessel in traffic:
+            vessel_name = _name(vessel.get("name", ""), "traffic_vessels.name")
+            x, y, z, yaw = _pose(vessel, vessel_name)
+            motion = vessel.get("motion", {})
+            traffic_spawns.append(Node(
+                package="ros_gz_sim", executable="create", output="screen",
+                arguments=["-world", world, "-string", _traffic_sdf(vessel, scenario_file),
+                           "-name", vessel_name, "-allow_renaming", "false",
+                           "-x", str(x), "-y", str(y), "-z", str(z), "-Y", str(yaw)],
+            ))
+            motion_nodes.append(Node(
+                package="njord_simulation", executable="straight_line_vessel",
+                name=f"straight_line_{vessel_name}", output="screen",
+                parameters=[{
+                    "world": world, "entity_name": vessel_name,
+                    "x": x, "y": y, "z": z, "yaw": yaw,
+                    "start_delay_s": float(motion.get("start_delay_s", 0.0)),
+                    "speed_mps": float(motion.get("speed_mps", 1.0)),
+                    "duration_s": float(motion.get("duration_s", 30.0)),
+                }],
+            ))
+
     actions = [competition]
-    if spawns:
-        actions.append(TimerAction(period=12.0, actions=spawns))
+    if spawns or traffic_spawns:
+        actions.append(TimerAction(period=12.0, actions=spawns + traffic_spawns))
+    if motion_nodes:
+        actions.append(TimerAction(period=14.0, actions=motion_nodes))
     actions.append(adapter)
     return actions
 

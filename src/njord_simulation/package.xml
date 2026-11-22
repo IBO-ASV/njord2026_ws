@@ -12,6 +12,7 @@
   <exec_depend>foxglove_bridge</exec_depend>
   <exec_depend>tf_frame_arrow_publisher</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>rosgraph_msgs</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>dutyed_tf_pub_with_disturbance</exec_depend>

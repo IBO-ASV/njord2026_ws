@@ -27,6 +27,21 @@ buoys:
     yaw: 0.0
     color: [0.05, 0.9, 0.1]
 
+# Optional kinematic traffic vessels. mesh can point to a Blender-exported
+# COLLADA (.dae) or Wavefront (.obj) file, relative to this YAML file.
+# Movement is specified by speed and heading; no thruster/hull dynamics are used.
+traffic_vessels: []
+#  - name: competitor_1
+#    mesh: ../../models/competitor_vessel/meshes/hull.dae
+#    mesh_scale: [1.0, 1.0, 1.0]
+#    collision_size: [6.0, 2.0, 1.0]
+#    xyz: [-520.0, 177.0, 0.0]
+#    yaw: 1.0
+#    motion:
+#      start_delay_s: 5.0
+#      speed_mps: 1.2
+#      duration_s: 45.0
+
 # Rectangular fixed dock segments. xyz is the center; size is [length, width, height].
 docks:
   - name: training_quay
