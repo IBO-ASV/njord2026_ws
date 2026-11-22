@@ -1,40 +1,52 @@
 # Njord simulation entry point
 
-## One-command hardware / simulation startup
+## AGX pair hardware / simulation mode
 
-Both modes use the same command. The installed YAML selects the backend. The
-checkout defaults to simulation so an accidental default launch cannot start
-physical serial motor or sensor drivers.
+The startup entry point follows `scripts/operations/run_agx_pair.sh` and keeps its role
+argument. On both computers, the YAML selects the mode; the command stays the
+same apart from the existing `vessel` / `ground` role:
 
 ```bash
-ros2 launch njord_simulation mode_bringup.launch.py
+# On the vessel AGX
+./scripts/operations/run_agx_pair.sh vessel
+
+# On the ground Jetson
+./scripts/operations/run_agx_pair.sh ground
 ```
 
-Edit `src/njord_simulation/config/bringup_mode.yaml` and rebuild
-`njord_simulation` to switch modes:
+Edit `src/njord_simulation/config/bringup_mode.yaml`:
 
 ```yaml
-mode: simulation  # or hardware
+mode: simulation  # hardware or simulation
 ```
 
-- `simulation` includes the Task 1 simulation/Nav2 bringup. It starts no
-  physical sensor, serial, BMS, or thruster hardware drivers.
-- `hardware` includes the production miniPC entry point
-  `robot/minipc_bringup.launch.py` with its normal defaults. This is the
-  vessel miniPC role; on the actual two-computer deployment, start
-  `robot/jetson_bringup.launch.py` separately on the Jetson, as documented in
-  `Docs/two_machine_split.md`.
+- `hardware` preserves the existing pair exactly: `vessel` launches
+  `robot/agx_bringup.launch.py` on ROS 2 Jazzy / domain 5; `ground` launches
+  `robot/ground_jetson.launch.py` on Jazzy / domain 6. Cyclone DDS, the AGX
+  CycloneDDS XML, localhost discovery, workspace overlay, and environment
+  setup remain from the original script.
+- `simulation` uses ROS 2 Humble. `vessel` starts the ROS-native Task 1
+  hull/Nav2 bringup. `ground` starts a simulation-only Foxglove Bridge and
+  path markers on the same local ROS domain. It starts no joystick, Zenoh,
+  critical-link, NTRIP, camera receiver, or physical-device nodes. Connect
+  Foxglove to `ws://<ground-host>:8765`.
 
-The existing hardware startup file is left unchanged. The wrapper only
-chooses the backend. Simulation currently uses the ROS-native hull/Nav2 Step 6
-path; VRX sensor-only bringup remains a separate command
-(`vrx_sensors.launch.py`).
+The mode YAML defaults to `simulation` for this development checkout. To use
+hardware, set `mode: hardware` on both AGX workspaces before starting each
+role. The actual two-machine pair cannot be launched from this WSL simulation
+PC; the vessel and ground commands run on their respective AGX machines.
 
-A different YAML can be selected without editing the installed default:
+Build the simulation package in the Humble workspace, then invoke the same
+role command:
 
 ```bash
-ros2 launch njord_simulation mode_bringup.launch.py config_file:=/path/to/bringup_mode.yaml
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+./scripts/operations/run_agx_pair.sh vessel
 ```
+
+VRX sensor-only mode remains available separately as
+`ros2 launch njord_simulation vrx_sensors.launch.py`.
 
 ## What this starts
 

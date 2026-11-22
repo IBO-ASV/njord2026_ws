@@ -17,7 +17,7 @@ setup(
                 "launch/simulation.launch.py",
                 "launch/navigation.launch.py",
                 "launch/vrx_sensors.launch.py",
-                "launch/mode_bringup.launch.py",
+                "launch/ground.launch.py",
             ],
         ),
     ],

@@ -1,5 +1,4 @@
-# Safe default for this development checkout.
-# Set mode to hardware to start the normal miniPC physical-boat bringup.
+# Change only this field to switch the existing AGX pair workflow.
+# hardware: vessel -> robot/agx_bringup.launch.py, ground -> robot/ground_jetson.launch.py
+# simulation: vessel -> Njord Task 1 simulator/Nav2, ground -> local ground GUI
 mode: simulation
-# hardware: robot/launch/minipc_bringup.launch.py
-# simulation: njord_simulation/launch/navigation.launch.py (Task 1 Nav2 smoke path)
