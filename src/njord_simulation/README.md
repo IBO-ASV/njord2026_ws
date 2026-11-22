@@ -1,5 +1,41 @@
 # Njord simulation entry point
 
+## One-command hardware / simulation startup
+
+Both modes use the same command. The installed YAML selects the backend. The
+checkout defaults to simulation so an accidental default launch cannot start
+physical serial motor or sensor drivers.
+
+```bash
+ros2 launch njord_simulation mode_bringup.launch.py
+```
+
+Edit `src/njord_simulation/config/bringup_mode.yaml` and rebuild
+`njord_simulation` to switch modes:
+
+```yaml
+mode: simulation  # or hardware
+```
+
+- `simulation` includes the Task 1 simulation/Nav2 bringup. It starts no
+  physical sensor, serial, BMS, or thruster hardware drivers.
+- `hardware` includes the production miniPC entry point
+  `robot/minipc_bringup.launch.py` with its normal defaults. This is the
+  vessel miniPC role; on the actual two-computer deployment, start
+  `robot/jetson_bringup.launch.py` separately on the Jetson, as documented in
+  `Docs/two_machine_split.md`.
+
+The existing hardware startup file is left unchanged. The wrapper only
+chooses the backend. Simulation currently uses the ROS-native hull/Nav2 Step 6
+path; VRX sensor-only bringup remains a separate command
+(`vrx_sensors.launch.py`).
+
+A different YAML can be selected without editing the installed default:
+
+```bash
+ros2 launch njord_simulation mode_bringup.launch.py config_file:=/path/to/bringup_mode.yaml
+```
+
 ## What this starts
 
 `ros2 launch njord_simulation simulation.launch.py` starts a small, hardware-free simulation using the Njord packages already in this repository:
