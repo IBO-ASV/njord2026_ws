@@ -1,4 +1,3 @@
-# Change only this field to switch the existing AGX pair workflow.
-# hardware: vessel -> robot/agx_bringup.launch.py, ground -> robot/ground_jetson.launch.py
-# simulation: vessel -> Njord Task 1 simulator/Nav2, ground -> local ground GUI
-mode: simulation
+# Default startup is the real AGX hardware pair.
+# Pass --sim after the role to run the Humble simulation instead.
+mode: hardware

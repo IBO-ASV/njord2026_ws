@@ -5,9 +5,26 @@ set -eo pipefail
 role="${1:-}"
 case "$role" in
   vessel|ground) ;;
-  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [launch arguments...]' >&2; exit 64 ;;
+  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--sim|--hardware] [launch arguments...]' >&2; exit 64 ;;
 esac
 shift
+
+mode_override=""
+case "${1:-}" in
+  --sim|--simulation) mode_override=simulation; shift ;;
+  --hardware) mode_override=hardware; shift ;;
+  --mode)
+    if [[ $# -lt 2 ]]; then echo 'Missing value after --mode' >&2; exit 64; fi
+    mode_override="$2"
+    shift 2
+    ;;
+  --mode=simulation) mode_override=simulation; shift ;;
+  --mode=hardware) mode_override=hardware; shift ;;
+esac
+if [[ -n "$mode_override" && "$mode_override" != "hardware" && "$mode_override" != "simulation" ]]; then
+  echo "Invalid mode: $mode_override (choose hardware or simulation)" >&2
+  exit 64
+fi
 
 workspace=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 config_file="${NJORD_BRINGUP_MODE_FILE:-${workspace}/src/njord_simulation/config/bringup_mode.yaml}"
@@ -15,7 +32,10 @@ if [[ ! -f "$config_file" ]]; then
   echo "Bringup mode YAML not found: $config_file" >&2
   exit 66
 fi
-mode=$(/usr/bin/python3 - "$config_file" <<'PY'
+if [[ -n "$mode_override" ]]; then
+  mode="$mode_override"
+else
+  mode=$(/usr/bin/python3 - "$config_file" <<'PY'
 import sys
 import yaml
 
@@ -26,7 +46,8 @@ if mode not in {"hardware", "simulation"}:
     raise SystemExit("mode in bringup_mode.yaml must be 'hardware' or 'simulation'")
 print(mode)
 PY
-)
+  )
+fi
 
 if [[ "$mode" == "hardware" ]]; then
   case "$role" in
@@ -40,7 +61,18 @@ else
   ros_distro=humble
 fi
 
-source "/opt/ros/${ros_distro}/setup.bash"
+echo "Njord bringup: mode=${mode}, role=${role}, ROS=${ros_distro}, domain=${domain}"
+ros_setup="/opt/ros/${ros_distro}/setup.bash"
+if [[ ! -r "$ros_setup" ]]; then
+  echo "Required ROS setup is missing: $ros_setup" >&2
+  exit 69
+fi
+if [[ ! -r "${workspace}/install/setup.bash" ]]; then
+  echo "Workspace overlay is missing: ${workspace}/install/setup.bash" >&2
+  exit 69
+fi
+
+source "$ros_setup"
 source "${workspace}/install/setup.bash"
 export PATH="${HOME}/.local/bin:${PATH}"
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
@@ -50,7 +82,6 @@ export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 unset ROS_LOCALHOST_ONLY
 cd "${workspace}"
 
-echo "Njord bringup: mode=${mode}, role=${role}, ROS=${ros_distro}, domain=${domain}"
 if [[ "$mode" == "hardware" ]]; then
   exec ros2 launch robot "${launch_file}" "$@"
 fi
