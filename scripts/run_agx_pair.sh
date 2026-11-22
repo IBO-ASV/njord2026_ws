@@ -5,22 +5,27 @@ set -eo pipefail
 role="${1:-}"
 case "$role" in
   vessel|ground) ;;
-  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--sim|--hardware] [launch arguments...]' >&2; exit 64 ;;
+  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--sim|--hardware] [--vrx] [launch arguments...]' >&2; exit 64 ;;
 esac
 shift
 
 mode_override=""
-case "${1:-}" in
-  --sim|--simulation) mode_override=simulation; shift ;;
-  --hardware) mode_override=hardware; shift ;;
-  --mode)
-    if [[ $# -lt 2 ]]; then echo 'Missing value after --mode' >&2; exit 64; fi
-    mode_override="$2"
-    shift 2
-    ;;
-  --mode=simulation) mode_override=simulation; shift ;;
-  --mode=hardware) mode_override=hardware; shift ;;
-esac
+simulation_backend=native
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --sim|--simulation) mode_override=simulation; shift ;;
+    --hardware) mode_override=hardware; shift ;;
+    --vrx) simulation_backend=vrx; shift ;;
+    --mode)
+      if [[ $# -lt 2 ]]; then echo 'Missing value after --mode' >&2; exit 64; fi
+      mode_override="$2"
+      shift 2
+      ;;
+    --mode=simulation) mode_override=simulation; shift ;;
+    --mode=hardware) mode_override=hardware; shift ;;
+    *) break ;;
+  esac
+done
 if [[ -n "$mode_override" && "$mode_override" != "hardware" && "$mode_override" != "simulation" ]]; then
   echo "Invalid mode: $mode_override (choose hardware or simulation)" >&2
   exit 64
@@ -49,6 +54,15 @@ PY
   )
 fi
 
+if [[ "$simulation_backend" == "vrx" && "$mode" != "simulation" ]]; then
+  echo '--vrx requires --sim or mode: simulation in the YAML' >&2
+  exit 64
+fi
+if [[ "$simulation_backend" == "vrx" && "$role" != "vessel" ]]; then
+  echo '--vrx is vessel-only; start ground with --sim' >&2
+  exit 64
+fi
+
 if [[ "$mode" == "hardware" ]]; then
   case "$role" in
     vessel) launch_file=agx_bringup.launch.py; domain=5 ;;
@@ -73,6 +87,18 @@ if [[ ! -r "${workspace}/install/setup.bash" ]]; then
 fi
 
 source "$ros_setup"
+if [[ "$mode" == "simulation" ]]; then
+  base_overlay="${NJORD_BASE_OVERLAY:-${HOME}/njord2026_ws/install/setup.bash}"
+  if [[ -r "$base_overlay" ]]; then source "$base_overlay"; fi
+  if [[ "$simulation_backend" == "vrx" ]]; then
+    vrx_overlay="${NJORD_VRX_OVERLAY:-${HOME}/vrx_humble_ws/install/setup.bash}"
+    if [[ ! -r "$vrx_overlay" ]]; then
+      echo "VRX overlay is required for --vrx: $vrx_overlay" >&2
+      exit 69
+    fi
+    source "$vrx_overlay"
+  fi
+fi
 source "${workspace}/install/setup.bash"
 export PATH="${HOME}/.local/bin:${PATH}"
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
@@ -83,11 +109,22 @@ unset ROS_LOCALHOST_ONLY
 cd "${workspace}"
 
 if [[ "$mode" == "hardware" ]]; then
+  if [[ "$simulation_backend" == "vrx" ]]; then
+    echo '--vrx can only be used with --sim or a simulation YAML mode' >&2
+    exit 64
+  fi
   exec ros2 launch robot "${launch_file}" "$@"
 fi
 
 if [[ "$role" == "vessel" ]]; then
+  if [[ "$simulation_backend" == "vrx" ]]; then
+    exec ros2 launch njord_simulation vrx_sensors.launch.py headless:=True "$@"
+  fi
   exec ros2 launch njord_simulation navigation.launch.py "$@"
+fi
+if [[ "$simulation_backend" == "vrx" ]]; then
+  echo '--vrx is a vessel-only option; start ground with: run_agx_pair.sh ground --sim' >&2
+  exit 64
 fi
 
 # Ground visualization joins the simulator's local ROS graph directly.

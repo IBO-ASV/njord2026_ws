@@ -21,6 +21,24 @@ run both roles with that flag:
 ./scripts/operations/run_agx_pair.sh ground --sim
 ```
 
+To stream a simulated camera, select VRX for the vessel role and keep the
+ground role in simulation mode:
+
+```bash
+# Terminal 1: VRX WAM-V and its camera / sensor topics
+./scripts/operations/run_agx_pair.sh vessel --sim --vrx
+
+# Terminal 2: Foxglove Bridge on the same PC
+./scripts/operations/run_agx_pair.sh ground --sim
+```
+
+VRX camera images remain on the native topic
+`/wamv/sensors/cameras/front_left_camera_sensor/optical/image_raw`
+(`sensor_msgs/msg/Image`). In Foxglove add an **Image** panel and select that
+topic. The second left/right camera topics can be selected the same way. The
+VRX camera mode runs the Gazebo WAM-V sensor scene instead of the ROS-native
+Nav2 hull; it does not yet drive the VRX hull from Njord Nav2.
+
 The default in `src/njord_simulation/config/bringup_mode.yaml` is:
 
 ```yaml
