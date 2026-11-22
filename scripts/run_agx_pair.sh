@@ -5,17 +5,19 @@ set -eo pipefail
 role="${1:-}"
 case "$role" in
   vessel|ground) ;;
-  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--sim|--hardware] [--vrx] [launch arguments...]' >&2; exit 64 ;;
+  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--sim|--hardware] [--vrx] [--gui] [launch arguments...]' >&2; exit 64 ;;
 esac
 shift
 
 mode_override=""
 simulation_backend=native
+gui=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --sim|--simulation) mode_override=simulation; shift ;;
     --hardware) mode_override=hardware; shift ;;
     --vrx) simulation_backend=vrx; shift ;;
+    --gui) gui=true; shift ;;
     --mode)
       if [[ $# -lt 2 ]]; then echo 'Missing value after --mode' >&2; exit 64; fi
       mode_override="$2"
@@ -56,6 +58,10 @@ fi
 
 if [[ "$simulation_backend" == "vrx" && "$mode" != "simulation" ]]; then
   echo '--vrx requires --sim or mode: simulation in the YAML' >&2
+  exit 64
+fi
+if [[ "$gui" == true && ("$simulation_backend" != "vrx" || "$role" != "vessel" || "$mode" != "simulation") ]]; then
+  echo '--gui requires vessel --sim --vrx' >&2
   exit 64
 fi
 if [[ "$simulation_backend" == "vrx" && "$role" != "vessel" ]]; then
@@ -118,7 +124,9 @@ fi
 
 if [[ "$role" == "vessel" ]]; then
   if [[ "$simulation_backend" == "vrx" ]]; then
-    exec ros2 launch njord_simulation vrx_sensors.launch.py headless:=True "$@"
+    headless=True
+    if [[ "$gui" == true ]]; then headless=False; fi
+    exec ros2 launch njord_simulation vrx_sensors.launch.py headless:="$headless" "$@"
   fi
   exec ros2 launch njord_simulation navigation.launch.py "$@"
 fi

@@ -21,6 +21,31 @@ run both roles with that flag:
 ./scripts/operations/run_agx_pair.sh ground --sim
 ```
 
+To open the Gazebo editing GUI in WSLg, add `--gui`:
+
+```bash
+./scripts/operations/run_agx_pair.sh vessel --sim --vrx --gui
+```
+
+Gazebo Garden opens the VRX scene. Its toolbar includes a scene tree and
+transform controls; use these to inspect and move entities while running.
+Choose **File → Save world as** in Gazebo to export the current layout. WSLg
+must be available (the WSL environment used for this setup exposes
+`DISPLAY=:0` and `WAYLAND_DISPLAY`).
+
+The persistent default training layout is
+`src/njord_simulation/config/vrx_scenarios/njord_training.yaml`. It defines
+the primary vessel pose, optional other WAM-V poses, colored collision-enabled
+buoys, and rectangular collision-enabled quay segments. All positions are
+Gazebo ENU meters and yaw is radians. Edit this file and restart VRX to load
+a repeatable scenario. Other vessels are passive WAM-V models; autonomous
+traffic behavior is not implemented yet.
+
+The default scene includes a red/green gate and a short quay near the WAM-V.
+Gazebo's scene editor can be used for visual exploration; for repeatable
+runs, copy moved poses into the scenario YAML. The default mode remains
+headless to reduce GPU load.
+
 To stream a simulated camera, select VRX for the vessel role and keep the
 ground role in simulation mode:
 

@@ -1,40 +1,141 @@
 import os
+import re
+import tempfile
+
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, TimerAction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+
 def task1_origin():
     share = get_package_share_directory("waypoint_publisher")
-    path = os.path.join(share, "config", "task1_waypoints.yaml")
-    with open(path, "r", encoding="utf-8") as f:
-        route = yaml.safe_load(f)
+    with open(os.path.join(share, "config", "task1_waypoints.yaml"), encoding="utf-8") as stream:
+        route = yaml.safe_load(stream)
     first = route["task1_config"]["waypoints"][0]
     return float(first["latitude"]), float(first["longitude"])
 
-def generate_launch_description():
+
+def _name(value, label):
+    name = str(value)
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
+        raise ValueError(f"{label} must use letters, digits, and underscores: {name}")
+    return name
+
+
+def _pose(item, label):
+    xyz = item.get("xyz", [0.0, 0.0, 0.0])
+    if not isinstance(xyz, list) or len(xyz) != 3:
+        raise ValueError(f"{label}.xyz must contain [x, y, z]")
+    return [float(v) for v in xyz] + [float(item.get("yaw", 0.0))]
+
+
+def _color(item, name):
+    rgb = item.get("color", [1.0, 0.2, 0.05])
+    if not isinstance(rgb, list) or len(rgb) != 3:
+        raise ValueError(f"{name}.color must contain RGB values")
+    return [min(1.0, max(0.0, float(v))) for v in rgb]
+
+
+def _object_sdf(item, kind):
+    name = _name(item.get("name", ""), kind)
+    x, y, z, yaw = _pose(item, name)
+    r, g, b = _color(item, name)
+    if kind == "buoy":
+        z = z or 0.45
+        geometry = f"""
+          <visual name="body"><geometry><cylinder><radius>0.24</radius><length>0.9</length></cylinder></geometry>
+            <material><ambient>{r} {g} {b} 1</ambient><diffuse>{r} {g} {b} 1</diffuse></material>
+          </visual>
+          <collision name="body_collision"><geometry><cylinder><radius>0.3</radius><length>0.9</length></cylinder></geometry></collision>
+          <visual name="top"><pose>0 0 0.52 0 0 0</pose><geometry><sphere><radius>0.16</radius></sphere></geometry>
+            <material><ambient>{r} {g} {b} 1</ambient><diffuse>{r} {g} {b} 1</diffuse></material></visual>"""
+    else:
+        size = item.get("size", [12.0, 3.0, 1.0])
+        if not isinstance(size, list) or len(size) != 3:
+            raise ValueError(f"{name}.size must contain [length, width, height]")
+        sx, sy, sz = [float(v) for v in size]
+        if min(sx, sy, sz) <= 0:
+            raise ValueError(f"{name}.size values must be positive")
+        z = z or sz / 2.0
+        geometry = f"""
+          <visual name="dock"><geometry><box><size>{sx} {sy} {sz}</size></box></geometry>
+            <material><ambient>{r} {g} {b} 1</ambient><diffuse>{r} {g} {b} 1</diffuse></material></visual>
+          <collision name="dock_collision"><geometry><box><size>{sx} {sy} {sz}</size></box></geometry></collision>"""
+    return f"""<sdf version="1.9"><model name="{name}"><static>true</static>
+      <pose>{x} {y} {z} 0 0 {yaw}</pose><link name="link">{geometry}</link>
+    </model></sdf>"""
+
+
+def setup_vrx(context):
+    scenario_file = LaunchConfiguration("scenario").perform(context)
+    with open(scenario_file, encoding="utf-8") as stream:
+        scenario = yaml.safe_load(stream) or {}
+    if not isinstance(scenario, dict):
+        raise ValueError("Scenario YAML root must be a mapping")
+    world = str(scenario.get("world", "sydney_regatta"))
+    if not re.fullmatch(r"[A-Za-z0-9_/-]+", world) or world.endswith(".sdf"):
+        raise ValueError("world must be a VRX world name without the .sdf suffix")
+
+    primary = scenario.get("primary_vessel", {})
+    name = _name(primary.get("name", "wamv"), "primary_vessel.name")
+    pose = _pose(primary, "primary_vessel")
+    models = [{
+        "model_name": name, "model_type": "wam-v",
+        "position": {"xyz": pose[:3], "rpy": [0.0, 0.0, pose[3]]},
+    }]
+    for vessel in scenario.get("other_vessels", []):
+        vessel_name = _name(vessel.get("name", ""), "other_vessels.name")
+        vessel_pose = _pose(vessel, vessel_name)
+        models.append({
+            "model_name": vessel_name, "model_type": "wam-v",
+            "position": {"xyz": vessel_pose[:3], "rpy": [0.0, 0.0, vessel_pose[3]]},
+        })
+    with tempfile.NamedTemporaryFile(mode="w", prefix="njord_vrx_", suffix="_models.yaml",
+                                     delete=False) as config:
+        yaml.safe_dump(models, config, sort_keys=False)
+        model_config = config.name
+
     vrx_share = get_package_share_directory("vrx_gz")
-    launch_path = os.path.join(vrx_share, "launch", "competition.launch.py")
-    lat, lon = task1_origin()
-    vrx = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(launch_path),
+    competition = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(vrx_share, "launch", "competition.launch.py")),
         launch_arguments={
-            "world": LaunchConfiguration("world"),
-            "headless": LaunchConfiguration("headless"),
-            "paused": LaunchConfiguration("paused"),
+            "world": world, "headless": LaunchConfiguration("headless"),
+            "paused": LaunchConfiguration("paused"), "config_file": model_config,
         }.items(),
     )
+
+    spawns = []
+    for kind in ("buoy", "dock"):
+        for item in scenario.get(f"{kind}s", []):
+            obj_name = _name(item.get("name", ""), kind)
+            spawns.append(Node(
+                package="ros_gz_sim", executable="create", output="screen",
+                arguments=["-world", world, "-string", _object_sdf(item, kind),
+                           "-name", obj_name, "-allow_renaming", "false"],
+            ))
+    lat, lon = task1_origin()
     adapter = Node(
         package="njord_simulation", executable="vrx_sensor_adapter",
         name="vrx_sensor_adapter", output="screen",
         parameters=[{"use_sim_time": True, "gps_origin_lat": lat, "gps_origin_lon": lon}],
     )
+    actions = [competition]
+    if spawns:
+        actions.append(TimerAction(period=12.0, actions=spawns))
+    actions.append(adapter)
+    return actions
+
+
+def generate_launch_description():
+    share = get_package_share_directory("njord_simulation")
+    scenario = os.path.join(share, "config", "vrx_scenarios", "njord_training.yaml")
     return LaunchDescription([
-        DeclareLaunchArgument("world", default_value="sydney_regatta"),
+        DeclareLaunchArgument("scenario", default_value=scenario, description="Scenario layout YAML"),
         DeclareLaunchArgument("headless", default_value="True"),
         DeclareLaunchArgument("paused", default_value="False"),
-        vrx, adapter,
+        OpaqueFunction(function=setup_vrx),
     ])

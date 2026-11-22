@@ -1,0 +1,37 @@
+# Gazebo world coordinates are meters in ENU: +X east, +Y north, yaw in radians.
+# The default pose preserves the VRX WAM-V starting position. GPS route points
+# are still rebased to waypoint 1 by vrx_sensor_adapter.
+world: sydney_regatta
+
+primary_vessel:
+  name: wamv
+  xyz: [-532.0, 162.0, 0.0]
+  yaw: 1.0
+
+# Add additional VRX WAM-Vs here. Each receives its own ROS namespace.
+# They are independently simulated boats, but no traffic behavior controller
+# is attached yet; they stay as passive vessels unless commands are published.
+other_vessels: []
+#  - name: traffic_1
+#    xyz: [-518.0, 174.0, 0.0]
+#    yaw: 2.4
+
+# Simple collision-enabled buoy models, useful for gate layouts.
+buoys:
+  - name: gate_red
+    xyz: [-529.0, 172.0, 0.0]
+    yaw: 0.0
+    color: [1.0, 0.05, 0.03]
+  - name: gate_green
+    xyz: [-524.0, 169.0, 0.0]
+    yaw: 0.0
+    color: [0.05, 0.9, 0.1]
+
+# Rectangular fixed dock segments. xyz is the center; size is [length, width, height].
+docks:
+  - name: training_quay
+    xyz: [-535.0, 153.5, 0.0]
+    yaw: 0.0
+    size: [12.0, 2.5, 1.0]
+    color: [0.42, 0.43, 0.45]
+

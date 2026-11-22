@@ -11,6 +11,8 @@ setup(
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml", "README.md"]),
         ("share/" + package_name + "/config", ["config/bringup_mode.yaml"]),
+        ("share/" + package_name + "/config/vrx_scenarios",
+         ["config/vrx_scenarios/njord_training.yaml"]),
         (
             "share/" + package_name + "/launch",
             [
