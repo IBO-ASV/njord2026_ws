@@ -1,0 +1,27 @@
+# Task 1: GPS checkpoints and cardinal-mark slalom.
+# Coordinates are the existing simtask1 map frame; origin_xy places (0, 0)
+# at the VRX WAM-V spawn in the Sydney Regatta world.
+task_name: task1
+world: sydney_regatta
+origin_xy: [-532.0, 162.0]
+gps_origin: [63.4408000000, 10.4233194444]
+primary_vessel:
+  name: wamv
+  xyz: [0.0, 0.0, 0.0]
+  yaw: 0.0
+other_vessels: []
+traffic_vessels: []
+buoys:
+  - name: task1_red_mark
+    xyz: [1.864, -38.592, 0.0]
+    color: [1.0, 0.05, 0.03]
+  - name: task1_east_mark
+    xyz: [10.610, -27.048, 0.0]
+    color: [1.0, 0.72, 0.05]
+  - name: task1_west_mark
+    xyz: [-0.072, -23.976, 0.0]
+    color: [0.05, 0.55, 1.0]
+  - name: task1_green_mark
+    xyz: [10.809, -9.827, 0.0]
+    color: [0.05, 0.9, 0.1]
+docks: []

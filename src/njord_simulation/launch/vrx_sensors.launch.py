@@ -1,10 +1,11 @@
 import html
+import math
 import os
 import re
 import tempfile
+from pathlib import Path
 
 import yaml
-from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, TimerAction
@@ -28,11 +29,12 @@ def _name(value, label):
     return name
 
 
-def _pose(item, label):
+def _pose(item, label, origin_xy=(0.0, 0.0)):
     xyz = item.get("xyz", [0.0, 0.0, 0.0])
     if not isinstance(xyz, list) or len(xyz) != 3:
         raise ValueError(f"{label}.xyz must contain [x, y, z]")
-    return [float(v) for v in xyz] + [float(item.get("yaw", 0.0))]
+    x, y, z = [float(v) for v in xyz]
+    return [x + origin_xy[0], y + origin_xy[1], z, float(item.get("yaw", 0.0))]
 
 
 def _color(item, name):
@@ -42,9 +44,9 @@ def _color(item, name):
     return [min(1.0, max(0.0, float(v))) for v in rgb]
 
 
-def _object_sdf(item, kind):
+def _object_sdf(item, kind, origin_xy):
     name = _name(item.get("name", ""), kind)
-    x, y, z, yaw = _pose(item, name)
+    x, y, z, yaw = _pose(item, name, origin_xy)
     r, g, b = _color(item, name)
     if kind == "buoy":
         z = z or 0.45
@@ -70,7 +72,6 @@ def _object_sdf(item, kind):
     return f"""<sdf version="1.9"><model name="{name}"><static>true</static>
       <pose>{x} {y} {z} 0 0 {yaw}</pose><link name="link">{geometry}</link>
     </model></sdf>"""
-
 
 
 def _traffic_sdf(item, scenario_file):
@@ -111,25 +112,47 @@ def _traffic_sdf(item, scenario_file):
 
 
 def setup_vrx(context):
+    task = LaunchConfiguration("task").perform(context)
     scenario_file = LaunchConfiguration("scenario").perform(context)
+    if not scenario_file:
+        scenario_files = {
+            "training": "njord_training.yaml",
+            "task1": "task1.yaml",
+            "task2": "task2.yaml",
+            "task3": "task3.yaml",
+            "task3_1": "task3.yaml",
+            "task3_2": "task3.yaml",
+        }
+        if task not in scenario_files:
+            raise ValueError(f"Unknown VRX task {task!r}; choose training, task1, task2, task3, task3_1, or task3_2")
+        scenario_file = os.path.join(
+            get_package_share_directory("njord_simulation"), "config", "vrx_scenarios", scenario_files[task]
+        )
     with open(scenario_file, encoding="utf-8") as stream:
         scenario = yaml.safe_load(stream) or {}
     if not isinstance(scenario, dict):
         raise ValueError("Scenario YAML root must be a mapping")
+    if task == "task3_2" and LaunchConfiguration("scenario").perform(context) == "":
+        scenario["primary_vessel"]["yaw"] = math.pi
+        scenario["gps_origin"] = [63.4411333333, 10.4242305556]
+    raw_origin = scenario.get("origin_xy", [0.0, 0.0])
+    if not isinstance(raw_origin, list) or len(raw_origin) != 2:
+        raise ValueError("origin_xy must contain [x, y] in Gazebo world coordinates")
+    origin_xy = [float(value) for value in raw_origin]
     world = str(scenario.get("world", "sydney_regatta"))
     if not re.fullmatch(r"[A-Za-z0-9_/-]+", world) or world.endswith(".sdf"):
         raise ValueError("world must be a VRX world name without the .sdf suffix")
 
     primary = scenario.get("primary_vessel", {})
     name = _name(primary.get("name", "wamv"), "primary_vessel.name")
-    pose = _pose(primary, "primary_vessel")
+    pose = _pose(primary, "primary_vessel", origin_xy)
     models = [{
         "model_name": name, "model_type": "wam-v",
         "position": {"xyz": pose[:3], "rpy": [0.0, 0.0, pose[3]]},
     }]
     for vessel in scenario.get("other_vessels", []):
         vessel_name = _name(vessel.get("name", ""), "other_vessels.name")
-        vessel_pose = _pose(vessel, vessel_name)
+        vessel_pose = _pose(vessel, vessel_name, origin_xy)
         models.append({
             "model_name": vessel_name, "model_type": "wam-v",
             "position": {"xyz": vessel_pose[:3], "rpy": [0.0, 0.0, vessel_pose[3]]},
@@ -154,10 +177,16 @@ def setup_vrx(context):
             obj_name = _name(item.get("name", ""), kind)
             spawns.append(Node(
                 package="ros_gz_sim", executable="create", output="screen",
-                arguments=["-world", world, "-string", _object_sdf(item, kind),
+                arguments=["-world", world, "-string", _object_sdf(item, kind, origin_xy),
                            "-name", obj_name, "-allow_renaming", "false"],
             ))
-    lat, lon = task1_origin()
+    gps_origin = scenario.get("gps_origin")
+    if gps_origin is None:
+        lat, lon = task1_origin()
+    elif not isinstance(gps_origin, list) or len(gps_origin) != 2:
+        raise ValueError("gps_origin must contain [latitude, longitude]")
+    else:
+        lat, lon = [float(value) for value in gps_origin]
     adapter = Node(
         package="njord_simulation", executable="vrx_sensor_adapter",
         name="vrx_sensor_adapter", output="screen",
@@ -169,7 +198,7 @@ def setup_vrx(context):
     if traffic:
         for vessel in traffic:
             vessel_name = _name(vessel.get("name", ""), "traffic_vessels.name")
-            x, y, z, yaw = _pose(vessel, vessel_name)
+            x, y, z, yaw = _pose(vessel, vessel_name, origin_xy)
             motion = vessel.get("motion", {})
             traffic_spawns.append(Node(
                 package="ros_gz_sim", executable="create", output="screen",
@@ -199,10 +228,12 @@ def setup_vrx(context):
 
 
 def generate_launch_description():
-    share = get_package_share_directory("njord_simulation")
-    scenario = os.path.join(share, "config", "vrx_scenarios", "njord_training.yaml")
     return LaunchDescription([
-        DeclareLaunchArgument("scenario", default_value=scenario, description="Scenario layout YAML"),
+        DeclareLaunchArgument(
+            "task", default_value="training",
+            description="Built-in VRX scenario: training, task1, task2, task3, task3_1, or task3_2",
+        ),
+        DeclareLaunchArgument("scenario", default_value="", description="Optional custom scenario YAML override"),
         DeclareLaunchArgument("headless", default_value="True"),
         DeclareLaunchArgument("paused", default_value="False"),
         OpaqueFunction(function=setup_vrx),

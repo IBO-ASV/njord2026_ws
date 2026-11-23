@@ -67,6 +67,32 @@ traffic_vessels:
 
 The model starts at `xyz`, moves along `yaw` after the delay, and remains at the endpoint when the duration expires. The mesh is only its visible shape; `collision_size` controls the simplified box seen by collision sensors.
 
+## VRX scenes for NJORD Tasks 1-3
+
+The built-in `task` selector reuses the existing simtask local coordinates and
+places their origin at the VRX WAM-V spawn. Task 1 loads the surveyed cardinal
+marks; Task 2 loads the six red/green buoy pairs and a 2-knot opposing vessel
+that travels straight from GPS 6 toward GPS 5; Task 3 loads both buoy courses
+and both berth geometries. `task3_1` and `task3_2` set the matching start
+heading and GNSS anchor.
+
+```bash
+./scripts/operations/run_agx_pair.sh vessel --sim --vrx task:=task1 --gui
+./scripts/operations/run_agx_pair.sh vessel --sim --vrx task:=task2 --gui
+./scripts/operations/run_agx_pair.sh vessel --sim --vrx task:=task3_1 --gui
+./scripts/operations/run_agx_pair.sh vessel --sim --vrx task:=task3_2 --gui
+```
+
+Omit `--gui` for headless runs. A custom `scenario:=/path/to/file.yaml`
+continues to override the built-in task selection. Scenario `origin_xy` is
+added to every vessel, buoy, traffic-vessel and dock pose so each task can keep
+the same local map coordinates as its existing simtask package.
+
+These launches create the VRX world, WAM-V sensors and task geometry. They do
+not yet start the separate task1/task2/task3 Nav2 and mission stacks or route
+their actuator commands into the Gazebo WAM-V; those existing stacks still use
+their own simulated-plant topics and TF authority.
+
 The default scene includes a red/green gate and a short quay near the WAM-V.
 Gazebo's scene editor can be used for visual exploration; for repeatable
 runs, copy moved poses into the scenario YAML. The default mode remains
