@@ -32,6 +32,7 @@ def generate_launch_description():
         "mission_managed", default_value="false",
         description="Wait for Mission Manager to enable Task 2 FollowPath.",
     )
+    use_sensor_noise = DeclareLaunchArgument("use_sensor_noise", default_value="true")
     use_sim_time = DeclareLaunchArgument(
         "use_sim_time",
         default_value="false",
@@ -39,6 +40,10 @@ def generate_launch_description():
     )
     params_arg = DeclareLaunchArgument("params", default_value=config)
     opponent_params_arg = DeclareLaunchArgument("opponent_params", default_value=opponent_config)
+    opponent_frame_arg = DeclareLaunchArgument(
+        "opponent_frame_id", default_value="opponent_vessel",
+        description="TF frame for the legacy simulated truth vessel; override to avoid competing with LiDAR recognition.",
+    )
     driver_delay_arg = DeclareLaunchArgument(
         "driver_delay",
         default_value="0.0",
@@ -71,7 +76,8 @@ def generate_launch_description():
     sensor_noise_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(pkg_sensor_noise, "launch", "sensor_noise.launch.py")
-        )
+        ),
+        condition=IfCondition(LaunchConfiguration("use_sensor_noise")),
     )
 
     task2_orchestrator = Node(
@@ -104,7 +110,8 @@ def generate_launch_description():
         package="task2_sim",
         executable="opponent_vessel_node",
         name="opponent_vessel_node",
-        parameters=[LaunchConfiguration("opponent_params")],
+        parameters=[LaunchConfiguration("opponent_params"),
+                    {"vessel_frame_id": LaunchConfiguration("opponent_frame_id")}],
         output="screen",
     )
 
@@ -216,9 +223,11 @@ def generate_launch_description():
         use_nav2,
         use_mppi,
         mission_managed,
+        use_sensor_noise,
         use_sim_time,
         params_arg,
         opponent_params_arg,
+        opponent_frame_arg,
         driver_delay_arg,
         nav2_delay_arg,
         goal_delay_arg,
@@ -226,3 +235,4 @@ def generate_launch_description():
         nav2_layer_timer,
         goal_layer_timer,
     ])
+

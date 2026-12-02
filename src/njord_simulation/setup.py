@@ -17,26 +17,25 @@ setup(
             "config/vrx_scenarios/task2.yaml",
             "config/vrx_scenarios/task3.yaml",
         ]),
-        (
-            "share/" + package_name + "/launch",
-            [
-                "launch/simulation.launch.py",
-                "launch/navigation.launch.py",
-                "launch/vrx_sensors.launch.py",
-                "launch/ground.launch.py",
-            ],
-        ),
+        ("share/" + package_name + "/launch", [
+            "launch/simulation.launch.py",
+            "launch/navigation.launch.py",
+            "launch/vrx_sensors.launch.py",
+            "launch/ground.launch.py",
+            "launch/vrx_task.launch.py",
+        ]),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
     maintainer="osw",
     maintainer_email="oswystk15662@keio.jp",
-    description="Sim-only entry point for the existing Njord Task 1 stack.",
+    description="Sim-only entry point for the existing Njord task stacks.",
     license="Apache-2.0",
-    entry_points={
-        "console_scripts": [
-            "vrx_sensor_adapter = njord_simulation.vrx_sensor_adapter:main",
-            "straight_line_vessel = njord_simulation.straight_line_vessel:main",
-        ],
-    },
+    entry_points={"console_scripts": [
+        "vrx_sensor_adapter = njord_simulation.vrx_sensor_adapter:main",
+        "straight_line_vessel = njord_simulation.straight_line_vessel:main",
+        "vrx_control_adapter = njord_simulation.vrx_control_adapter:main",
+        "vrx_scene_pointcloud = njord_simulation.vrx_scene_pointcloud:main",
+        "task2_vessel_recognition = njord_simulation.task2_vessel_recognition:main",
+    ]},
 )

@@ -24,7 +24,7 @@ buoys:
   - {name: task2_green_50, xyz: [50.0, -2.5, 0.0], color: [0.05, 0.9, 0.1]}
 traffic_vessels:
   - name: task2_opponent
-    collision_size: [4.0, 2.0, 1.0]
+    collision_size: [2.0, 1.2, 1.0]
     xyz: [60.0, 0.0, 0.0]
     yaw: 3.141592653589793
     motion:
@@ -32,3 +32,4 @@ traffic_vessels:
       speed_mps: 1.0289
       duration_s: 58.3
 docks: []
+
