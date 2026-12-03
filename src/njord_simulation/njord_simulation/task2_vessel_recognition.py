@@ -28,8 +28,10 @@ class Task2VesselRecognition(Node):
             "min_horizontal_span_m": 1.2, "max_horizontal_span_m": 8.0,
             "min_speed_mps": 0.35, "max_speed_mps": 3.0,
             "confirm_hits": 3, "association_distance_m": 4.0,
-            "track_timeout_s": 2.0, "estimated_length_m": 4.0,
-            "estimated_width_m": 2.0, "velocity_alpha": 0.45,
+            "track_timeout_s": 2.0,
+            "shape_history_frames": 10, "shape_history_window_s": 15.0,
+            "size_prior_length_m": 2.0, "size_prior_width_m": 1.2,
+            "max_estimated_length_m": 2.5, "max_estimated_width_m": 1.5,
         }
         for key, value in defaults.items():
             self.declare_parameter(key, value)
@@ -40,7 +42,12 @@ class Task2VesselRecognition(Node):
         self.min_speed, self.max_speed = float(p("min_speed_mps")), float(p("max_speed_mps"))
         self.confirm_hits, self.assoc = int(p("confirm_hits")), float(p("association_distance_m"))
         self.timeout = float(p("track_timeout_s"))
-        self.length, self.width, self.alpha = float(p("estimated_length_m")), float(p("estimated_width_m")), float(p("velocity_alpha"))
+        self.shape_history_frames = max(2, int(p("shape_history_frames")))
+        self.shape_history_window = max(0.1, float(p("shape_history_window_s")))
+        self.size_prior_length = float(p("size_prior_length_m"))
+        self.size_prior_width = float(p("size_prior_width_m"))
+        self.max_estimated_length = float(p("max_estimated_length_m"))
+        self.max_estimated_width = float(p("max_estimated_width_m"))
         self.tfbuf = Buffer()
         self.tfl = TransformListener(self.tfbuf, self)
         self.tfb = TransformBroadcaster(self)
@@ -78,27 +85,86 @@ class Task2VesselRecognition(Node):
                                 unseen.remove(j); todo.append(j); ids.append(j)
             cloud = pts[ids]; span = float(np.max(np.ptp(cloud[:, :2], axis=0)))
             if len(ids) >= self.min_pts and self.min_span <= span <= self.max_span:
-                out.append((np.mean(cloud, axis=0), span, len(ids)))
+                out.append((np.mean(cloud, axis=0), span, len(ids), cloud[:, :2].copy()))
         return out
+
+    @staticmethod
+    def _fit_velocity(history):
+        """Least-squares ground velocity from several map-frame observations."""
+        if len(history) < 2:
+            return np.zeros(2, dtype=float)
+        times = np.asarray([item[0] for item in history], dtype=float)
+        positions = np.asarray([item[1] for item in history], dtype=float)
+        centered_times = times - np.mean(times)
+        denom = float(centered_times @ centered_times)
+        if denom <= 1e-9:
+            return np.zeros(2, dtype=float)
+        centered_positions = positions - np.mean(positions, axis=0)
+        return (centered_times[:, None] * centered_positions).sum(axis=0) / denom
+
+    def _estimate_hull_size(self, track):
+        """Estimate hull dimensions from registered returns over a track history.
+
+        Each observed cluster is centered on its measured centroid and rotated
+        into the estimated course frame. Returns from multiple scans are pooled;
+        configured priors only fill surfaces that remain unobserved.
+        """
+        history = track["history"][-self.shape_history_frames:]
+        if not history:
+            return self.size_prior_length, self.size_prior_width
+        speed = float(np.linalg.norm(track["v"]))
+        if speed > 0.15:
+            yaw = math.atan2(float(track["v"][1]), float(track["v"][0]))
+        else:
+            yaw = 0.0
+        c, s = math.cos(yaw), math.sin(yaw)
+        rot = np.array([[c, s], [-s, c]], dtype=float)
+        registered = [((cloud - center) @ rot.T) for _, center, cloud in history]
+        pooled = np.concatenate(registered, axis=0) if registered else np.empty((0, 2))
+        if len(pooled) < 2:
+            return self.size_prior_length, self.size_prior_width
+        low, high = np.quantile(pooled, [0.03, 0.97], axis=0)
+        observed = np.maximum(high - low, 0.0)
+        length = min(self.max_estimated_length,
+                     max(self.size_prior_length, float(observed[0])))
+        width = min(self.max_estimated_width,
+                    max(self.size_prior_width, float(observed[1])))
+        return length, width
 
     def _track(self, observations, stamp):
         used = set()
-        for center, span, count in observations:
+        for center, span, count, cloud_xy in observations:
             matches = [(float(np.linalg.norm(center[:2]-t["p"][:2])), i)
                        for i, t in enumerate(self.tracks)
                        if i not in used and 0 < stamp-t["t"] <= self.timeout]
             match = min(matches) if matches else None
             if match is None or match[0] > self.assoc:
-                self.tracks.append(dict(id=self.next_id, p=center, span=span, n=count, t=stamp, hits=1, v=np.zeros(2), speed=0.0))
+                self.tracks.append(dict(
+                    id=self.next_id, p=center, span=span, n=count, t=stamp,
+                    hits=1, v=np.zeros(2), speed=0.0, length=self.size_prior_length,
+                    width=self.size_prior_width,
+                    history=[(stamp, center[:2].copy(), cloud_xy.copy())]))
                 self.next_id += 1; used.add(len(self.tracks)-1); continue
-            i = match[1]; track = self.tracks[i]; dt = stamp-track["t"]
-            measured = (center[:2]-track["p"][:2])/dt
+            i = match[1]; track = self.tracks[i]
+            history = track["history"]
+            history.append((stamp, center[:2].copy(), cloud_xy.copy()))
+            history[:] = [item for item in history
+                          if 0.0 <= stamp-item[0] <= self.shape_history_window]
+            if len(history) > self.shape_history_frames:
+                del history[:-self.shape_history_frames]
+            measured = self._fit_velocity(history)
             speed = float(np.linalg.norm(measured))
             if speed > self.max_speed*1.8:
-                self.tracks.append(dict(id=self.next_id, p=center, span=span, n=count, t=stamp, hits=1, v=np.zeros(2), speed=0.0))
+                self.tracks.append(dict(
+                    id=self.next_id, p=center, span=span, n=count, t=stamp,
+                    hits=1, v=np.zeros(2), speed=0.0,
+                    length=self.size_prior_length, width=self.size_prior_width,
+                    history=[(stamp, center[:2].copy(), cloud_xy.copy())]))
                 self.next_id += 1; used.add(len(self.tracks)-1); continue
-            track["v"] = self.alpha*measured+(1-self.alpha)*track["v"]
-            track.update(p=center, span=span, n=count, t=stamp, hits=track["hits"]+1, speed=float(np.linalg.norm(track["v"])))
+            track["v"] = measured
+            track.update(p=center, span=span, n=count, t=stamp,
+                         hits=track["hits"]+1, speed=speed)
+            track["length"], track["width"] = self._estimate_hull_size(track)
             used.add(i)
         self.tracks = [t for t in self.tracks if stamp-t["t"] <= self.timeout]
 
@@ -111,15 +177,18 @@ class Task2VesselRecognition(Node):
             vx, vy = track["v"]; yaw = math.atan2(vy, vx)
             m = Marker(); m.header.frame_id = self.frame; m.header.stamp = stamp
             m.ns = "task2_opponent_recognized"; m.id = 1; m.type = Marker.CUBE; m.action = Marker.ADD
-            m.pose.position.x, m.pose.position.y, m.pose.position.z = map(float, track["p"])
+            m.pose.position.x, m.pose.position.y = map(float, track["p"][:2])
+            m.pose.position.z = float(track["p"][2])
             m.pose.orientation.z = math.sin(yaw/2); m.pose.orientation.w = math.cos(yaw/2)
-            m.scale.x = self.length; m.scale.y = max(self.width, track["span"]); m.scale.z = 0.8
+            m.scale.x = float(track["length"]); m.scale.y = float(track["width"]); m.scale.z = 0.8
             m.color.r, m.color.g, m.color.b, m.color.a = 0.78, 0.12, 0.9, 0.65; arr.markers.append(m)
             label = Marker(); label.header = m.header; label.ns = "task2_opponent_label"; label.id = 2
             label.type = Marker.TEXT_VIEW_FACING; label.action = Marker.ADD; label.pose = m.pose
             label.pose.position.z += 1.1; label.pose.orientation.w = 1.0
             label.scale.z = 0.6; label.color.r = label.color.g = label.color.b = label.color.a = 1.0
-            label.text = "OTHER VESSEL (LiDAR)"; arr.markers.append(label)
+            label.text = (f"OTHER VESSEL (LiDAR)\n{track['length']:.1f} x "
+                          f"{track['width']:.1f} m\n{track['speed']:.2f} m/s")
+            arr.markers.append(label)
         self.markpub.publish(arr)
 
     def on_cloud(self, msg):
@@ -152,17 +221,21 @@ class Task2VesselRecognition(Node):
         now = self.get_clock().now().to_msg()
         self.statpub.publish(Bool(data=target is not None)); self._markers(now, target); self.frames += 1
         if target is not None:
-            vx, vy = target["v"]; speed = max(target["speed"], 1e-6)
-            cx = float(target["p"][0] - vx/speed*self.length/2); cy = float(target["p"][1] - vy/speed*self.length/2)
+            vx, vy = target["v"]
             yaw = math.atan2(vy, vx)
             tw = TwistStamped(); tw.header.stamp = now; tw.header.frame_id = self.frame
             tw.twist.linear.x = float(vx); tw.twist.linear.y = float(vy); self.twpub.publish(tw)
             tr = TransformStamped(); tr.header.stamp = now; tr.header.frame_id = self.frame; tr.child_frame_id = self.child
-            tr.transform.translation.x = cx; tr.transform.translation.y = cy
+            tr.transform.translation.x = float(target["p"][0])
+            tr.transform.translation.y = float(target["p"][1])
             tr.transform.rotation.z = math.sin(yaw/2); tr.transform.rotation.w = math.cos(yaw/2); self.tfb.sendTransform(tr)
             self.recognitions += 1
             if self.recognitions == 1 or self.recognitions % 10 == 0:
-                self.get_logger().info(f"OTHER VESSEL from LiDAR: {target['n']} pts, span={target['span']:.2f} m, speed={target['speed']:.2f} m/s, center=({cx:.1f},{cy:.1f})")
+                self.get_logger().info(
+                    f"OTHER VESSEL from LiDAR: {target['n']} pts, "
+                    f"estimated hull={target['length']:.2f}x{target['width']:.2f} m, "
+                    f"multi-frame speed={target['speed']:.2f} m/s, "
+                    f"center=({target['p'][0]:.1f},{target['p'][1]:.1f})")
         elif self.frames == 1 or self.frames % 20 == 0:
             self.get_logger().info(f"LiDAR frames={self.frames}: {len(pts)} points, {len(observations)} size-qualified clusters; waiting for moving target")
 
