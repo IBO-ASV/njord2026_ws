@@ -19,6 +19,7 @@ def generate_launch_description():
         launch_arguments={"task": task, "headless": LaunchConfiguration("headless"),
                          "enable_vrx_sensors": LaunchConfiguration("enable_vrx_sensors"),
                          "sensor_profile": LaunchConfiguration("sensor_profile"),
+                         "task2_perception_backend": LaunchConfiguration("task2_perception_backend"),
                          "force_scale": LaunchConfiguration("force_scale")}.items())
     # The real task1 waypoint publisher uses /fromLL exactly as the vessel does.
     waypoint_share = get_package_share_directory("waypoint_publisher")
@@ -57,6 +58,7 @@ def generate_launch_description():
     task2 = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(get_package_share_directory("task2_sim"), "launch", "task2_sim.launch.py")),
         launch_arguments={"use_cmd_vel_kinematics": "false", "use_sensor_noise": "false",
+                          "use_sim_time": "true", "enable_opponent_vessel": "true", "enable_opponent_twist_from_tf": "false",
                           "opponent_frame_id": "sim_opponent_vessel_truth"}.items(),
         condition=task2_condition)
     task2_dynamics = Node(
@@ -126,6 +128,7 @@ def generate_launch_description():
         DeclareLaunchArgument("headless", default_value="True"),
         DeclareLaunchArgument("enable_vrx_sensors", default_value="true"),
         DeclareLaunchArgument("sensor_profile", default_value="wsl_light"),
+        DeclareLaunchArgument("task2_perception_backend", default_value="pcl"),
         DeclareLaunchArgument("force_scale", default_value="5.0"),
         DeclareLaunchArgument("use_dutyed_task2_odom", default_value="false",
                               description="Use the legacy Task 2 dynamics node instead of VRX truth odometry"),

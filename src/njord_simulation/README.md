@@ -83,20 +83,28 @@ heading and GNSS anchor.
 ./scripts/operations/run_agx_pair.sh vessel --sim --vrx task:=task3_2 --gui
 ```
 
-Omit `--gui` for headless runs. A custom `scenario:=/path/to/file.yaml`
-continues to override the built-in task selection. Scenario `origin_xy` is
-added to every vessel, buoy, traffic-vessel and dock pose so each task can keep
-the same local map coordinates as its existing simtask package.
+Use the same `run_agx_pair.sh` entry point and the competition `task`
+selector used by the vessel bringup. The selected task launch, its Nav2 /
+mission chain, the VRX WAM-V and the force adapter start together. For lower
+WSL load, omit `--gui`; set `enable_vrx_sensors:=false` to disable the VRX
+camera, GNSS, IMU and LiDAR plugins while retaining each task's existing
+simulation sensor model. A custom `scenario:=/path/to/file.yaml` still
+overrides the built-in scene. Scenario `origin_xy` keeps existing task-local
+waypoint and buoy coordinates.
 
-These launches create the VRX world, WAM-V sensors and task geometry. They do
-not yet start the separate task1/task2/task3 Nav2 and mission stacks or route
-their actuator commands into the Gazebo WAM-V; those existing stacks still use
-their own simulated-plant topics and TF authority.
+The WAM-V uses VRX's four-thruster X layout: a front pair and an inverse rear
+pair, driven in the Njord channel order `[RR, RL, FR, FL]`. The adapter maps
+`/thruster_command` to the four VRX thrust topics and republishes Gazebo pose
+as the local odometry/TF interface. It rotates odometry velocity into
+`base_link` before publishing, matching the frame declared by
+`child_frame_id`. Hardware sensor drivers are not included in the VRX task
+path. The rear-axis signs match VRX's X-layout. The tested force scale defaults
+to 5.0; override it with `force_scale:=...` when tuning. This scale affects
+VRX only and never changes the real thruster driver.
 
-The default scene includes a red/green gate and a short quay near the WAM-V.
-Gazebo's scene editor can be used for visual exploration; for repeatable
-runs, copy moved poses into the scenario YAML. The default mode remains
-headless to reduce GPU load.
+The default scene includes the selected task's buoy course, vessels and berth
+geometry. Gazebo's scene editor can be used to explore the placements; copy
+pose changes into the scenario YAML for repeatable runs.
 
 To stream a simulated camera, select VRX for the vessel role and keep the
 ground role in simulation mode:
@@ -112,9 +120,23 @@ ground role in simulation mode:
 VRX camera images remain on the native topic
 `/wamv/sensors/cameras/front_left_camera_sensor/optical/image_raw`
 (`sensor_msgs/msg/Image`). In Foxglove add an **Image** panel and select that
-topic. The second left/right camera topics can be selected the same way. The
-VRX camera mode runs the Gazebo WAM-V sensor scene instead of the ROS-native
-Nav2 hull; it does not yet drive the VRX hull from Njord Nav2.
+topic. The second left/right camera topics can be selected the same way.
+
+With `--vrx task:=task1`, the same vessel bringup also starts the existing
+Task 1 Nav2 stack and GPS waypoint publisher, and routes its four-thruster
+commands to the VRX WAM-V. The Task 1 GPS YAML is read unchanged; /fromLL
+projects every waypoint relative to the YAML's first GPS point. For a lighter
+GPS-following run without rendered VRX sensors, use:
+
+```bash
+./scripts/operations/run_agx_pair.sh vessel --sim --vrx task:=task1 enable_vrx_sensors:=false
+```
+
+This exact route was run in WSL on ROS 2 Humble / Gazebo Sim 7 (Garden): Nav2
+accepted all four GPS waypoints, the WAM-V moved under Njord's thruster driver,
+and the final pose entered WP4's 2 m tolerance with `Goal succeeded`. This
+validates GPS waypoint following and actuation, not rendered-camera or LiDAR
+obstacle avoidance. For camera/LiDAR topics, leave `enable_vrx_sensors:=true`.
 
 The default in `src/njord_simulation/config/bringup_mode.yaml` is:
 
@@ -345,3 +367,20 @@ VRX worlds or ROS bridge.
 Nav2 is now wired to the existing route and hull simulator. Startup alone does
 not establish successful planning, waypoint arrival, obstacle avoidance, or
 competition task completion; those depend on runtime verification.
+
+## Task 2 localization and PCL check
+
+Task 2 passes Gazebo's `use_sim_time` to its EKFs and `navsat_transform_node`.
+The simulation-only local EKF fuses VRX `/odom` with simulated IMU yaw rate;
+the hardware Livox-acceleration EKF config is not reused. The navsat transform
+consumes `/gps/fix` and `/odom`, provides `/fromLL`, and publishes
+`/odometry/gps`. This keeps the real sensor topic contracts available without
+integrating unbounded simulated IMU acceleration into position.
+
+For the PCL integration check, use `task2_perception_backend:=pcl` with the
+`wsl_light` profile. Scenario-derived PointCloud2 goes through the AGX PCL
+segmentation/tracker and the existing Task 2 opponent selector. The resulting
+`/other_ship/twist` is consumed by the MPPI planner. `/mppi/crm_costmap`
+projects cell arrival times at no less than the MPPI target speed, keeping the
+risk field visible while the hull accelerates. `wsl_light` uses synthetic
+scene point clouds; it does not reproduce the Mid360 scan pattern.

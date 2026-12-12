@@ -67,6 +67,7 @@ class WaypointPublisher(Node):
         self.declare_parameter('publish_rate_hz', 2.0)
         self.declare_parameter('use_dynamic_gate_midpoints', True)
         self.declare_parameter('run_full_sequence', False)
+        self.declare_parameter('skip_task3_start_gate', False)
         self.declare_parameter('max_goal_retries', 1)
         self.declare_parameter('waypoint_marker_topic', '/waypoint_markers')
         self.declare_parameter('nav2_goal_tolerance_m', 1.0)
@@ -84,6 +85,7 @@ class WaypointPublisher(Node):
         self.publish_rate_hz = self.get_parameter('publish_rate_hz').value
         self.use_dynamic_gate_midpoints = self.get_parameter('use_dynamic_gate_midpoints').value
         self.run_full_sequence = self.get_parameter('run_full_sequence').value
+        self.skip_task3_start_gate = self.get_parameter('skip_task3_start_gate').value
         self.max_goal_retries = int(self.get_parameter('max_goal_retries').value)
         self.waypoint_marker_topic = self.get_parameter('waypoint_marker_topic').value
         self.nav2_goal_tolerance_m = float(self.get_parameter('nav2_goal_tolerance_m').value)
@@ -346,6 +348,11 @@ class WaypointPublisher(Node):
     def _publish_task3_first_stage(self):
         """Publish the gate approach stage for the selected Task3 mode."""
         gate_stage_ids = self._task3_stage_ids('stage_1_gate')
+        if self.skip_task3_start_gate and self.task_type in (TaskType.TASK3_1, TaskType.TASK3_2):
+            self.get_logger().info(
+                'Task3 simulation: GPS7/GPS10 start checkpoint is treated as the spawn point; '
+                'starting at the first navigation leg')
+            gate_stage_ids = []
         if not gate_stage_ids:
             self._publish_task3_dock_stage()
             return
@@ -448,7 +455,12 @@ class WaypointPublisher(Node):
         competition_id = waypoint.get('competition_id')
         if competition_id is not None:
             return str(competition_id)
-        waypoint_id = int(waypoint.get('id', index + 1))
+        raw_waypoint_id = waypoint.get('id', index + 1)
+        try:
+            waypoint_id = int(raw_waypoint_id)
+        except (TypeError, ValueError):
+            # Task3 berth poses use descriptive IDs (for example, 'berth1').
+            return str(raw_waypoint_id)
         if self.task_type == TaskType.TASK1:
             if waypoint_id == 1:
                 return '1'

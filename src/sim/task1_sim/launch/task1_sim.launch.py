@@ -194,6 +194,11 @@ def generate_launch_description():
         default_value="1.0471975511965976",
         description="Geographical true-north direction in Task1 sim map coordinates (rad)",
     )
+    use_sim_time_arg = DeclareLaunchArgument("use_sim_time", default_value="false")
+    sim_gps_origin_lat_arg = DeclareLaunchArgument("sim_gps_origin_lat", default_value="35.652832")
+    sim_gps_origin_lon_arg = DeclareLaunchArgument("sim_gps_origin_lon", default_value="139.839478")
+    allocation_wrench_sway_sign_arg = DeclareLaunchArgument("allocation_wrench_sway_sign", default_value="-1.0")
+    allocation_wrench_yaw_sign_arg = DeclareLaunchArgument("allocation_wrench_yaw_sign", default_value="-1.0")
     driver_delay_arg = DeclareLaunchArgument(
         "driver_delay",
         default_value="0.0",
@@ -225,35 +230,23 @@ def generate_launch_description():
         launch_arguments={
             # Match the GNSS topic consumed by the bundled Foxglove extension.
             "fix_topic": "/sensor/vehicle_gnss/fix/raw",
+            "gps_origin_lat": LaunchConfiguration("sim_gps_origin_lat"),
+            "gps_origin_lon": LaunchConfiguration("sim_gps_origin_lon"),
             "true_north_yaw_rad": LaunchConfiguration("sim_true_north_yaw_rad"),
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
         }.items(),
     )
 
-    # Thruster driver: cmd_vel -> /thruster_command with P + DOB velocity control.
-    # Replaces the deprecated open-loop `kinematics` node.
-    thruster_driver_node = Node(
-        package="thruster_driver",
-        executable="thruster_driver_node",
-        name="thruster_driver_node",
-        parameters=[
-            os.path.join(pkg_thruster, "config", "config.yaml"),
-            {
-                "robot_description": robot_description,
-                "control.dob.enable": False,
-                # The simulator consumes forces in [FR, FL, RR, RL] order,
-                # while the shared driver is configured as [FL, FR, RL, RR].
-                # Surge is invariant under that permutation, but sway and
-                # yaw are reversed. Correct before allocation so a positive
-                # Nav2 yaw command produces a positive simulated yaw rate;
-                # otherwise the velocity feedback loop turns in place and
-                # diverges continuously.
-                "allocation.wrench_sign": [1.0, -1.0, -1.0],
-                "thrusters.reverse": [False, False, False, False],
-            },
-        ],
-        output="screen",
-        condition=IfCondition(LaunchConfiguration("use_thruster_driver")),
-    )
+    # Resolve scalar launch arguments before constructing a homogeneous numeric parameter array.
+    def launch_thruster_driver(context):
+        wrench_sign = [1.0, float(LaunchConfiguration("allocation_wrench_sway_sign").perform(context)), float(LaunchConfiguration("allocation_wrench_yaw_sign").perform(context))]
+        return [Node(package="thruster_driver", executable="thruster_driver_node", name="thruster_driver_node",
+                     parameters=[os.path.join(pkg_thruster, "config", "config.yaml"),
+                                 {"robot_description": robot_description, "control.dob.enable": False,
+                                  "control.use_velocity_feedback": False, "allocation.wrench_sign": wrench_sign,
+                                  "thrusters.reverse": [True, False, False, True]}], output="screen")]
+    thruster_driver_node = OpaqueFunction(function=launch_thruster_driver,
+                                          condition=IfCondition(LaunchConfiguration("use_thruster_driver")))
 
     # Shared Nav2 publishes /cmd_vel_nav after smoothing and collision checking.
     # twist_mux is the sole publisher on /cmd_vel.
@@ -275,7 +268,7 @@ def generate_launch_description():
         output="screen",
         parameters=[{
             "robot_description": robot_description,
-            "use_sim_time": False,
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
         }],
     )
 
@@ -286,7 +279,7 @@ def generate_launch_description():
         output="screen",
         parameters=[
             os.path.join(pkg_share, "config", "task1_ekf_local.yaml"),
-            {"publish_tf": False},
+            {"publish_tf": False, "use_sim_time": LaunchConfiguration("use_sim_time")},
         ],
         remappings=[("odometry/filtered", "odometry/filtered/local")],
         condition=IfCondition(LaunchConfiguration("use_local_ekf")),
@@ -299,7 +292,7 @@ def generate_launch_description():
         output="screen",
         parameters=[
             os.path.join(pkg_robot, "config", "ekf_global.yaml"),
-            {"publish_tf": False},
+            {"publish_tf": False, "use_sim_time": LaunchConfiguration("use_sim_time")},
         ],
         remappings=[("odometry/filtered", "odometry/filtered/global")],
         condition=IfCondition(LaunchConfiguration("use_global_ekf")),
@@ -309,7 +302,7 @@ def generate_launch_description():
         package="task1_sim",
         executable="task1_orchestrator",
         name="task1_orchestrator",
-        parameters=[LaunchConfiguration("params")],
+        parameters=[LaunchConfiguration("params"), {"use_sim_time": LaunchConfiguration("use_sim_time")}],
         output="screen",
     )
 
@@ -410,6 +403,7 @@ def generate_launch_description():
             "nav_through_poses_bt_xml": nav_through_poses_bt_xml,
             "nav_to_pose_bt_xml": nav_to_pose_bt_xml,
             "enable_diagnostics": "false",
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
         },
     )
 
@@ -425,6 +419,7 @@ def generate_launch_description():
         IfCondition(LaunchConfiguration("use_waypoints")),
         {
             "task_type": LaunchConfiguration("task_type"),
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
             "frame_id": "map",
             "publish_rate_hz": "2.0",
             "waypoint_marker_topic": "/sim/task1_waypoint_markers",
@@ -456,10 +451,15 @@ def generate_launch_description():
         use_local_ekf_arg,
         use_global_ekf_arg,
         task_type_arg,
+        sim_gps_origin_lat_arg,
+        sim_gps_origin_lon_arg,
+        use_sim_time_arg,
         start_at_wp3_arg,
         sim_true_north_yaw_arg,
         driver_delay_arg,
         nav2_delay_arg,
+        allocation_wrench_sway_sign_arg,
+        allocation_wrench_yaw_sign_arg,
         goal_delay_arg,
         params_arg,
         nav2_params_arg,

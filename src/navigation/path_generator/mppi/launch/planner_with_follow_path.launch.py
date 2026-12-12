@@ -1,5 +1,6 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -38,6 +39,7 @@ def generate_launch_description():
                 "max_dt_s": 1.0,
             }
         ],
+        condition=IfCondition(LaunchConfiguration("enable_opponent_twist_from_tf")),
     )
 
     planner_node = Node(
@@ -101,6 +103,7 @@ def generate_launch_description():
     )
     return LaunchDescription(
         [
+            DeclareLaunchArgument("enable_opponent_twist_from_tf", default_value="true", description="Publish twist from opponent TF instead of a perception estimate."),
             DeclareLaunchArgument("mission_gate_required", default_value="false"),
             DeclareLaunchArgument("enabled_topic", default_value="/mission/task2/enabled"),
             DeclareLaunchArgument("goal_reached_topic", default_value="/mission/task2/goal_reached"),

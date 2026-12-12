@@ -416,8 +416,9 @@ class PlannerNode(Node):
         """Publish the complete instantaneous CRM field used by MPPI.
 
         Each forward map cell is evaluated at the time the vessel would reach
-        it by continuing straight ahead at its current speed.  The opponent is
-        propagated to that same time by ``timedomaincrm``, matching MPPI's
+        it by continuing straight ahead at no less than the MPPI target speed.
+        This keeps the visualization useful while the vessel accelerates.
+        The opponent is propagated to that same time by ``timedomaincrm``, matching MPPI's
         ``predtimes`` semantics without plotting only sampled trajectories.
         """
         try:
@@ -449,10 +450,15 @@ class PlannerNode(Node):
         # Build CRM state directly in absolute map coordinates.  Do not reuse
         # the planner's base_link-relative state: that loses the true map
         # velocity and was the source of the visual offset.
+        measured_speed = abs(float(self.latest_own_odom.twist.twist.linear.x))
+        planned_speed = abs(float(
+            self.trajectory_generator.planner.target_speed
+        ))
+        crm_projection_speed = max(measured_speed, planned_speed)
         own_crm = [
             -own_map_y,
             own_map_x,
-            float(self.latest_own_odom.twist.twist.linear.x),
+            crm_projection_speed,
             own_heading_crm,
             self.trajectory_generator.planner.loa,
         ]
@@ -467,7 +473,7 @@ class PlannerNode(Node):
         forward_distance = (
             math.cos(own_map_yaw) * dx + math.sin(own_map_yaw) * dy
         )
-        own_speed = own_crm[2]
+        own_speed = crm_projection_speed
         horizon = (
             self.trajectory_generator.planner.mppi_controller.horizon
             * self.trajectory_generator.planner.mppi_controller.pred_dt

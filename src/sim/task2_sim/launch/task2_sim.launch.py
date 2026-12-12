@@ -2,11 +2,11 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, TimerAction
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, LogInfo, TimerAction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import Node, SetParameter
 
 
 def generate_launch_description():
@@ -17,6 +17,7 @@ def generate_launch_description():
 
     config = os.path.join(pkg_task2, "config", "task2_params.yaml")
     opponent_config = os.path.join(pkg_task2, "config", "task2_opponent_sim.yaml")
+    local_ekf_config = os.path.join(pkg_task2, "config", "task2_ekf_sim.yaml")
     robot_description_file = os.path.join(pkg_robot, "urdf", "robot.urdf_modified.urdf")
     robot_description = open(robot_description_file, "r").read()
 
@@ -33,6 +34,10 @@ def generate_launch_description():
         description="Wait for Mission Manager to enable Task 2 FollowPath.",
     )
     use_sensor_noise = DeclareLaunchArgument("use_sensor_noise", default_value="true")
+    enable_opponent_vessel = DeclareLaunchArgument("enable_opponent_vessel", default_value="true",
+        description="Publish standalone simulated opponent truth; disable when external perception supplies it.")
+    enable_opponent_twist_from_tf = DeclareLaunchArgument("enable_opponent_twist_from_tf", default_value="true",
+        description="Enable TF-derived opponent velocity input.")
     use_sim_time = DeclareLaunchArgument(
         "use_sim_time",
         default_value="false",
@@ -111,8 +116,9 @@ def generate_launch_description():
         executable="opponent_vessel_node",
         name="opponent_vessel_node",
         parameters=[LaunchConfiguration("opponent_params"),
-                    {"vessel_frame_id": LaunchConfiguration("opponent_frame_id")}],
+                    {"vessel_frame_id": LaunchConfiguration("opponent_frame_id"), "use_sim_time": LaunchConfiguration("use_sim_time")}],
         output="screen",
+        condition=IfCondition(LaunchConfiguration("enable_opponent_vessel")),
     )
 
     robot_state_pub_node = Node(
@@ -122,7 +128,7 @@ def generate_launch_description():
         output="screen",
         parameters=[{
             "robot_description": robot_description,
-            "use_sim_time": False,
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
         }],
     )
 
@@ -132,8 +138,8 @@ def generate_launch_description():
         name="ekf_filter_node_local",
         output="screen",
         parameters=[
-            os.path.join(pkg_robot, "config", "ekf_local.yaml"),
-            {"publish_tf": False},
+            local_ekf_config,
+            {"publish_tf": False, "use_sim_time": LaunchConfiguration("use_sim_time")},
         ],
         remappings=[("odometry/filtered", "odometry/filtered/local")],
     )
@@ -145,7 +151,7 @@ def generate_launch_description():
         output="screen",
         parameters=[
             os.path.join(pkg_robot, "config", "ekf_global.yaml"),
-            {"publish_tf": False},
+            {"publish_tf": False, "use_sim_time": LaunchConfiguration("use_sim_time")},
         ],
         remappings=[("odometry/filtered", "odometry/filtered/global")],
     )
@@ -156,6 +162,7 @@ def generate_launch_description():
         name="navsat_transform_node",
         output="screen",
         parameters=[{
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
             "frequency": 10.0,
             "magnetic_declination_radians": 0.0,
             "yaw_offset": 0.0,
@@ -168,7 +175,7 @@ def generate_launch_description():
         remappings=[
             ("imu", "/wit/imu"),
             ("gps/fix", "/gps/fix"),
-            ("odometry/filtered", "odometry/filtered/local"),
+            ("odometry/filtered", "/odom"),
         ],
     )
 
@@ -192,7 +199,7 @@ def generate_launch_description():
         ),
         launch_arguments={
             "params_file": os.path.join(pkg_robot, "config", "nav2_params_task2_humble.yaml"),
-            "use_sim_time": "false",
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
             "autostart": "true",
         }.items(),
         condition=IfCondition(LaunchConfiguration("use_nav2")),
@@ -206,12 +213,18 @@ def generate_launch_description():
         ),
         launch_arguments={
             "mission_gate_required": LaunchConfiguration("mission_managed"),
+            "enable_opponent_twist_from_tf": LaunchConfiguration("enable_opponent_twist_from_tf"),
         }.items(),
     )
 
+    mppi_sim_time_scope = GroupAction(scoped=True, actions=[
+        SetParameter(name="use_sim_time", value=LaunchConfiguration("use_sim_time")),
+        mppi_launch,
+    ])
+
     goal_layer_timer = TimerAction(
         period=goal_delay,
-        actions=[LogInfo(msg="Starting Task2 MPPI -> FollowPath chain"), mppi_launch],
+        actions=[LogInfo(msg="Starting Task2 MPPI -> FollowPath chain"), mppi_sim_time_scope],
         condition=IfCondition(LaunchConfiguration("use_mppi")),
     )
 
@@ -228,6 +241,8 @@ def generate_launch_description():
         params_arg,
         opponent_params_arg,
         opponent_frame_arg,
+        enable_opponent_vessel,
+        enable_opponent_twist_from_tf,
         driver_delay_arg,
         nav2_delay_arg,
         goal_delay_arg,

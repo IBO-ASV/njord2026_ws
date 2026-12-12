@@ -2,7 +2,7 @@
 # Coordinates are the existing simtask3 map frame.
 task_name: task3
 world: sydney_regatta
-origin_xy: [-532.0, 162.0]
+origin_xy: [-552.0, 180.0]
 gps_origin: [63.4409750000, 10.4237833333]
 primary_vessel:
   name: wamv

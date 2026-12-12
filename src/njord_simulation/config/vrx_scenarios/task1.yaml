@@ -4,7 +4,7 @@
 task_name: task1
 world: sydney_regatta
 origin_xy: [-532.0, 162.0]
-gps_origin: [63.4408000000, 10.4233194444]
+gps_origin: [34.5456883, 135.5071568]
 primary_vessel:
   name: wamv
   xyz: [0.0, 0.0, 0.0]

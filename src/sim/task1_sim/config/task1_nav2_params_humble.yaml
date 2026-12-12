@@ -5,11 +5,11 @@ bt_navigator:
     robot_base_frame: base_link
     odom_topic: /odometry/filtered/global
     bt_loop_duration: 10
-    default_server_timeout: 20
+    default_server_timeout: 1000
     # Rewritten by task1_navigation.launch.py to repository-installed BT XML.
     default_nav_to_pose_bt_xml: ""
     # Rewritten by task1_navigation.launch.py to the package-local BT that
-    # runs ComputePathThroughPoses -> SmoothPath -> FollowPath.
+    # runs ComputePathThroughPoses -> FollowPath on the planned waypoint polyline.
     default_nav_through_poses_bt_xml: ""
 controller_server:
   ros__parameters:
@@ -19,6 +19,11 @@ controller_server:
     min_y_velocity_threshold: 0.5
     min_theta_velocity_threshold: 0.001
     controller_plugins: ["FollowPath"]
+    progress_checker_plugin: "progress_checker"
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      required_movement_radius: 0.05
+      movement_time_allowance: 30.0
     goal_checker_plugins: ["general_goal_checker"]
     general_goal_checker:
       plugin: "robot::PassThroughGoalChecker"
@@ -27,16 +32,14 @@ controller_server:
       exit_margin_m: 0.05
     FollowPath:
       plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
-      # The MMG vessel needs a longer horizon than a wheeled robot: a short
-      # velocity-scaled lookahead chases every waypoint corner and produces
-      # visible S-turning instead of tracking the route smoothly.
-      # Sim-only cruise speed. Physical Task1 launches keep their own Nav2
-      # parameters; this shortens scenario runs without time-scale artifacts.
-      desired_linear_vel: 0.80
-      lookahead_dist: 2.5
-      min_lookahead_dist: 1.5
-      max_lookahead_dist: 4.0
-      lookahead_time: 2.0
+      # Sim-only tuning: 1.0 m/s command cap, fixed 3.0 m lookahead, and 6.0 m
+      # approach slowdown reduced heading variation while keeping the WP route
+      # inside its pass-through radius in repeated VRX trials.
+      desired_linear_vel: 1.00
+      lookahead_dist: 3.0
+      min_lookahead_dist: 3.0
+      max_lookahead_dist: 3.0
+      lookahead_time: 2.5
       # Small initial-EKF offsets can make Humble's rotate-in-place mode
       # oscillate indefinitely at the first waypoint. Let RPP converge while
       # translating instead of insisting on an initial heading alignment.
@@ -49,9 +52,9 @@ controller_server:
       # 3.2 rad/s^2 makes the controller over-correct after each path update.
       max_angular_accel: 0.35
       transform_tolerance: 0.1
-      use_velocity_scaled_lookahead_dist: true
+      use_velocity_scaled_lookahead_dist: false
       min_approach_linear_velocity: 0.05
-      approach_velocity_scaling_dist: 1.0
+      approach_velocity_scaling_dist: 6.0
       cost_scaling_dist: 3.0
       inflation_radius: 1.5
 
@@ -235,7 +238,7 @@ velocity_smoother:
     odom_duration: 0.1
     # Constrain yaw changes more tightly than the Nav2 defaults so the
     # simulated vessel settles onto the path instead of repeatedly circling.
-    max_velocity: [0.85, 0.0, 0.55]
+    max_velocity: [1.00, 0.0, 0.55]
     min_velocity: [-0.25, 0.0, -0.55]
     max_accel: [0.80, 0.0, 0.40]
     max_decel: [-0.80, 0.0, -0.40]

@@ -103,7 +103,7 @@ def _launch_nav2(context, pkg_robot):
             ),
             launch_arguments={
                 'params_file': configured_params,
-                'use_sim_time': 'false',
+                'use_sim_time': LaunchConfiguration('use_sim_time'),
                 'autostart': 'true'
             }.items()
         ),
@@ -153,6 +153,10 @@ def generate_launch_description():
         default_value='true',
         description='Launch generic topic heartbeat diagnostics for Nav2 topics'
     )
+    use_sim_time_arg = DeclareLaunchArgument(
+        'use_sim_time', default_value='false',
+        description='Use the active simulator clock when enabled',
+    )
     enable_collision_monitor_arg = DeclareLaunchArgument(
         'enable_collision_monitor',
         default_value='true',
@@ -169,5 +173,6 @@ def generate_launch_description():
         nav_through_poses_bt_xml_arg,
         enable_diagnostics_arg,
         enable_collision_monitor_arg,
+        use_sim_time_arg,
         OpaqueFunction(function=_launch_nav2, args=[pkg_robot]),
     ])

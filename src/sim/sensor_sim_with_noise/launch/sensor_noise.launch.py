@@ -9,6 +9,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     pkg_share = get_package_share_directory('sensor_sim_with_noise')
     config_file = os.path.join(pkg_share, 'config', 'config.yaml')
+    use_sim_time_arg = DeclareLaunchArgument('use_sim_time', default_value='false')
     fix_topic_arg = DeclareLaunchArgument(
         'fix_topic',
         default_value='/gps/fix',
@@ -40,6 +41,7 @@ def generate_launch_description():
         executable='gnss_noise_simulator',
         name='gnss_noise_simulator',
         parameters=[config_file, {
+            'use_sim_time': LaunchConfiguration('use_sim_time'),
             'gps_origin_lat': ParameterValue(
                 LaunchConfiguration('gps_origin_lat'), value_type=float),
             'gps_origin_lon': ParameterValue(
@@ -55,7 +57,7 @@ def generate_launch_description():
         package='sensor_sim_with_noise',
         executable='imu_noise_simulator',
         name='imu_noise_simulator',
-        parameters=[config_file],
+        parameters=[config_file, {'use_sim_time': LaunchConfiguration('use_sim_time')}],
         remappings=[('/wit/imu', LaunchConfiguration('imu_topic'))],
         output='screen'
     )
@@ -64,11 +66,12 @@ def generate_launch_description():
         package='sensor_sim_with_noise',
         executable='um982_odometry_simulator',
         name='um982_odometry_simulator',
-        parameters=[config_file],
+        parameters=[config_file, {'use_sim_time': LaunchConfiguration('use_sim_time')}],
         output='screen'
     )
 
     return LaunchDescription([
+        use_sim_time_arg,
         fix_topic_arg,
         imu_topic_arg,
         gps_origin_lat_arg,

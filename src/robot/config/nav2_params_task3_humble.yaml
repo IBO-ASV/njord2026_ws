@@ -26,7 +26,7 @@ bt_navigator:
     odom_topic: /odometry/filtered/local
     bt_loop_duration: 10
     replanning_frequency: 5.0
-    default_server_timeout: 20
+    default_server_timeout: 1000
     # Rewritten by robot/launch/nav2.launch.py using the installed package share path.
     default_nav_to_pose_bt_xml: ""
     default_nav_through_poses_bt_xml: ""

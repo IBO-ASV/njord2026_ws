@@ -15,7 +15,7 @@ setup(
         ]),
         (
             "share/" + package_name + "/config",
-            ["config/task2_params.yaml", "config/task2_opponent_sim.yaml"],
+            ["config/task2_params.yaml", "config/task2_opponent_sim.yaml", "config/task2_ekf_sim.yaml"],
         ),
     ],
     install_requires=["setuptools"],

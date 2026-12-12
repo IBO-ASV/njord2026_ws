@@ -1,0 +1,32 @@
+/**:
+  ros__parameters:
+    # ─── Ground Remover ───────────────────────────────────────────
+    method: "ransac"          # "ransac" or "patchwork" (after linking libs/patchwork-plusplus)
+    ransac_distance_threshold: 0.2   # [m] points within this distance classified as ground
+    ransac_max_iterations: 150
+    min_z_ground: -2.0        # Pre-filter: min z relative to sensor height
+    max_z_ground:  0.5
+    sensor_height: 1.5        # Livox height above waterline [m] — adjust per vessel
+    publish_ground_cloud: false
+
+    # ─── Euclidean Cluster ────────────────────────────────────────
+    cluster_tolerance: 1.5    # [m] merge threshold — increase for large ships
+    min_cluster_size: 6      # Minimum points per object
+    min_cluster_size_far: 6  # Keep the generic pipeline's fixed threshold
+    far_cluster_distance_m: 40.0
+    max_cluster_size: 80000   # Very large ship hulls can have many points
+    min_cluster_height: 0.15   # [m] ignore very flat clusters (wave returns)
+    # Do not reject full vessel hulls or masts before tracking.  Selection of
+    # the actual opponent is performed downstream by opponent_selector.
+    max_cluster_height: 20.0  # [m] accommodates vessel superstructures
+    max_cluster_horizontal_size: 30.0  # [m] maximum extent in x or y
+    publish_each_cluster: false
+
+    # ─── Color Cluster (RegionGrowingRGB) ────────────────────────
+    distance_threshold: 10.0       # Spatial threshold [m^2] for merging regions
+    point_color_threshold: 6.0     # Color difference threshold between adjacent points
+    region_color_threshold: 5.0    # Color difference threshold for region merging
+    # min/max_cluster_size shared with above
+    filter_water_color: true       # Skip clusters that appear to be water surface
+    water_blue_threshold: 100      # Avg blue channel threshold [0-255]
+    water_green_threshold: 80

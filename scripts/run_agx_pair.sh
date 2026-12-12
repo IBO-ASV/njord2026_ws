@@ -126,7 +126,7 @@ if [[ "$role" == "vessel" ]]; then
   if [[ "$simulation_backend" == "vrx" ]]; then
     headless=True
     if [[ "$gui" == true ]]; then headless=False; fi
-    exec ros2 launch njord_simulation vrx_sensors.launch.py headless:="$headless" "$@"
+    exec ros2 launch njord_simulation vrx_task.launch.py headless:="$headless" "$@"
   fi
   exec ros2 launch njord_simulation navigation.launch.py "$@"
 fi

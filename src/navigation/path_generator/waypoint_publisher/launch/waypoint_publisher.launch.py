@@ -16,6 +16,7 @@ def generate_launch_description():
     """Generate launch description for waypoint_publisher"""
     
     # Declare arguments
+    use_sim_time_arg = DeclareLaunchArgument('use_sim_time', default_value='false')
     task_type_arg = DeclareLaunchArgument(
         'task_type',
         default_value='task1',
@@ -42,6 +43,10 @@ def generate_launch_description():
         default_value='true',
         description='Use live red/green buoy TF midpoints for Task3 gate waypoints'
     )
+
+    skip_task3_start_gate_arg = DeclareLaunchArgument(
+        'skip_task3_start_gate', default_value='false',
+        description='For simulation only, treat GPS7/GPS10 at spawn as already reached')
 
     full_sequence_arg = DeclareLaunchArgument(
         'run_full_sequence',
@@ -70,12 +75,15 @@ def generate_launch_description():
         parameters=[
             {
                 'task_type': LaunchConfiguration('task_type'),
+                'use_sim_time': LaunchConfiguration('use_sim_time'),
                 'frame_id': LaunchConfiguration('frame_id'),
                 'publish_rate_hz': LaunchConfiguration('publish_rate_hz'),
                 'use_dynamic_gate_midpoints': ParameterValue(
                     LaunchConfiguration('use_dynamic_gate_midpoints'),
                     value_type=bool,
                 ),
+                'skip_task3_start_gate': ParameterValue(
+                    LaunchConfiguration('skip_task3_start_gate'), value_type=bool),
                 'run_full_sequence': ParameterValue(
                     LaunchConfiguration('run_full_sequence'),
                     value_type=bool,
@@ -98,11 +106,13 @@ def generate_launch_description():
     
     # Create launch description
     ld = LaunchDescription([
+        use_sim_time_arg,
         task_type_arg,
         frame_id_arg,
         publish_rate_arg,
         dynamic_gate_arg,
         full_sequence_arg,
+        skip_task3_start_gate_arg,
         waypoint_marker_topic_arg,
         nav2_goal_tolerance_arg,
         waypoint_route_line_arg,

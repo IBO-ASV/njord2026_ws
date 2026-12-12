@@ -1,0 +1,54 @@
+/**:
+  ros__parameters:
+    # ─── Motion Model ────────────────────────────────────────────
+    # "cv"    = Constant Velocity (best default for steady ship motion)
+    # "ctrv"  = Constant Turn Rate & Velocity (for maneuvering ships)
+    # "ca"    = Constant Acceleration (for strongly accelerating vessels)
+    motion_model: "cv"
+    # Transform each LiDAR cluster using the odometry pose at the cloud stamp,
+    # so self motion does not appear as target motion in the EKF.
+    ego_pose_compensation: true
+    ego_odom_max_age_sec: 0.15
+    # `straight_line` is selected through the launch argument. It forces the
+    # CV model below, with lower acceleration noise and longer confirmation.
+    motion_mode: "standard"  # "standard" | "straight_line"
+
+    # Process noise std-devs for CV model
+    sigma_ax: 0.3        # [m/s^2] — ships have low acceleration
+    sigma_ay: 0.3
+    sigma_az: 0.05       # Minimal vertical motion
+    sigma_yaw_acc: 0.05  # [rad/s^2] — ships turn slowly
+    straight_sigma_ax: 0.12  # [m/s^2] process noise in straight_line mode
+    straight_sigma_ay: 0.12
+
+    # ─── Measurement Noise ───────────────────────────────────────
+    # LiDAR cluster centroid uncertainty [m]
+    R_diag_x: 0.5        # ~50cm uncertainty due to large ship hulls
+    R_diag_y: 0.5
+    R_diag_z: 0.3
+
+    # ─── Track Lifecycle ─────────────────────────────────────────
+    hits_to_confirm:     3   # Frames needed to confirm a new track
+    straight_hits_to_confirm: 5  # Frames required in straight_line mode
+    max_misses_confirmed: 8  # Miss tolerance for confirmed tracks (sea clutter / occlusion)
+    max_misses_tentative: 2  # Miss tolerance for tentative tracks
+
+    # ─── Data Association ────────────────────────────────────────
+    # Mahalanobis distance gating (chi2 3-DOF: 0.95 = 7.815)
+    # Slightly higher for noisy maritime LiDAR
+    mahalanobis_threshold: 9.0
+
+    # Euclidean pre-filter [m] — beyond this, no association is attempted
+    euclidean_gate_m: 50.0
+
+    # ─── Ego Compensation ────────────────────────────────────────
+    # Compensate for own-ship velocity when estimating absolute target velocity
+    ego_compensation: true
+
+    # ─── Output Options ──────────────────────────────────────────
+    base_frame: "base_link"
+    publish_tentative: false   # Set true for debugging new track initiation
+    # Show markers for every confirmed track; Task 2 opponent selection has
+    # its own speed gate.
+    min_marker_speed_knots: 0.0    # [kn]
+    max_marker_speed_knots: 10000.0  # [kn]

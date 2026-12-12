@@ -1,0 +1,29 @@
+/**:
+  ros__parameters:
+    # VoxelGrid leaf size [m]
+    # Livox Mid-360 max ~300K pts/s → 0.1m gives good density reduction
+    voxel_leaf_x: 0.1
+    voxel_leaf_y: 0.1
+    voxel_leaf_z: 0.1
+
+    # ROI CropBox relative to base_link [m]
+    # Adjust to maritime environment (water surface, sensor height)
+    roi_min_x: -60.0
+    roi_max_x:  60.0
+    roi_min_y: -60.0
+    roi_max_y:  60.0
+    roi_min_z:  -3.0   # below water surface (for rolling)
+    roi_max_z:  15.0   # above deck level
+
+    # Range filter [m]
+    # Livox Mid-360: min=0.1m, max=70m (typical outdoor)
+    min_range: 0.5
+    max_range: 60.0
+
+    # Livox Multi-frame accumulation
+    # Mid-360 uses non-repetitive scan; accumulating improves density
+    # for downstream DNN models. Set to 1 to disable.
+    accumulate_frames: false
+    num_accumulate_frames: 1   # ~300ms of scan history at 10Hz
+
+    base_frame: "base_link"

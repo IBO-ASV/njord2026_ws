@@ -2,21 +2,46 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, TimerAction, LogInfo
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, TimerAction, LogInfo, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration
+import math
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+
+
+def launch_dynamics(context, pkg_dutyed):
+    if LaunchConfiguration("use_dynamics").perform(context).lower() != "true":
+        return []
+    task = LaunchConfiguration("task_type").perform(context)
+    initial = [-2.0, 0.0, 0.0] if task == "task3_1" else [2.0, 0.0, math.pi]
+    return [Node(
+        package="dutyed_tf_pub_with_disturbance",
+        executable="dutyed_tf_pub_with_disturbance_node",
+        name="dutyed_tf_pub_with_disturbance_node",
+        parameters=[
+            os.path.join(pkg_dutyed, "config", "node_config.yaml"),
+            {"publish_tf": True, "initial_pose_xyyaw": initial,
+             # Simulation uses geometric body-frame forces directly.
+             "thruster_force_sign": [1.0, 1.0, 1.0, 1.0]},
+        ],
+        output="screen",
+    )]
 
 def generate_launch_description():
     pkg_task3_sim  = get_package_share_directory("task3_sim")
     pkg_robot      = get_package_share_directory("robot")
+    ros_distro = os.environ.get("ROS_DISTRO", "humble").lower()
+    if ros_distro not in ("humble", "jazzy"):
+        ros_distro = "humble"
     pkg_dutyed     = get_package_share_directory("dutyed_tf_pub_with_disturbance")
     pkg_waypoint   = get_package_share_directory("waypoint_publisher")
     pkg_thruster   = get_package_share_directory("thruster_driver")
-    robot_description_file = os.path.join(pkg_robot, 'urdf', 'robot.urdf.xacro')
-    robot_description = Command(['xacro ', robot_description_file])
+    # Share the same four-thruster URDF used by the vessel driver on hardware.
+    robot_description_file = os.path.join(pkg_robot, 'urdf', 'robot.urdf_modified.urdf')
+    with open(robot_description_file, encoding='utf-8') as robot_description_stream:
+        robot_description = robot_description_stream.read()
 
     # ── Launch arguments ──────────────────────────────────────────────────────
     # Startup timing rationale:
@@ -35,6 +60,9 @@ def generate_launch_description():
     #   NavigateThroughPoses action server is the LAST thing to come up in Nav2.
     #   bt_navigator depends on planner + controller being active first.
     #   3s extra beyond Nav2 start is sufficient.
+    use_dynamics_arg = DeclareLaunchArgument("use_dynamics", default_value="true")
+    use_sensor_noise_arg = DeclareLaunchArgument("use_sensor_noise", default_value="true")
+    use_sim_time_arg = DeclareLaunchArgument("use_sim_time", default_value="false")
     driver_delay_arg = DeclareLaunchArgument(
         'driver_delay', default_value='0.0',
         description='Delay before launching sensor/EKF layer')
@@ -59,25 +87,13 @@ def generate_launch_description():
     goal_delay   = LaunchConfiguration('goal_delay')
     task_type    = LaunchConfiguration('task_type')
     run_full_sequence = LaunchConfiguration('run_full_sequence')
+    use_sim_time = LaunchConfiguration('use_sim_time')
     enable_diagnostics = LaunchConfiguration('enable_diagnostics')
 
     # ── SENSOR / PHYSICS LAYER (t=0) ─────────────────────────────────────────
     # SimNode is the sole Task3 simulation TF authority.
-    sim_dynamics = Node(
-        package="dutyed_tf_pub_with_disturbance",
-        executable="dutyed_tf_pub_with_disturbance_node",
-        name="dutyed_tf_pub_with_disturbance_node",
-        parameters=[
-            os.path.join(pkg_dutyed, "config", "node_config.yaml"),
-            {
-                "publish_tf": True,
-                # Simulation uses geometric body-frame forces directly; do
-                # not apply the real vessel's port-side wiring correction.
-                "thruster_force_sign": [1.0, 1.0, 1.0, 1.0],
-            }
-        ],
-        output="screen"
-    )
+    sim_dynamics = OpaqueFunction(
+        function=lambda context: launch_dynamics(context, pkg_dutyed))
 
     # Sensor noise simulator: /odom → /livox/imu, legacy GPS/compass, and
     # /odometry/gps/um982 for the global EKF.
@@ -89,9 +105,12 @@ def generate_launch_description():
             # The Foxglove GNSS Map Telemetry panel subscribes to this
             # real-vessel GNSS contract.
             'fix_topic': '/sensor/vehicle_gnss/fix/raw',
+            'use_sim_time': use_sim_time,
             # Keep Task3's localization interface aligned with the vessel.
             'imu_topic': '/livox/imu',
+            'use_sim_time': use_sim_time,
         }.items(),
+        condition=IfCondition(LaunchConfiguration("use_sensor_noise")),
     )
 
     # Task3 orchestrator: buoys (b31_* + b32_*), dock geometry, PointCloud2, TFs
@@ -105,6 +124,7 @@ def generate_launch_description():
             {
                 "task_type": task_type,
                 "run_full_sequence": ParameterValue(run_full_sequence, value_type=bool),
+                "use_sim_time": use_sim_time,
             },
         ],
         output="screen",
@@ -116,7 +136,7 @@ def generate_launch_description():
         package="task3_sim",
         executable="task3_gui_status_dummy",
         name="task3_gui_status_dummy",
-        parameters=[config],
+        parameters=[config, {'use_sim_time': use_sim_time}],
         output="screen",
     )
     foxglove_logger = Node(
@@ -124,9 +144,11 @@ def generate_launch_description():
         executable="foxglove_logger_node",
         name="foxglove_logger",
         parameters=[{
+            'use_sim_time': use_sim_time,
             'odometry_topic': '/odometry/filtered/global',
             'plan_topic': '/plan',
             'fix_topic': '/sensor/vehicle_gnss/fix/raw',
+            'use_sim_time': use_sim_time,
         }],
         output='screen',
     )
@@ -170,8 +192,10 @@ def generate_launch_description():
                 "robot_description": ParameterValue(robot_description, value_type=str),
                 "transport_mode": "sim",
                 "control.dob.enable": False,
-                "allocation.wrench_sign": [1.0, 1.0, 1.0],
-                "thrusters.reverse": [False, False, False, False],
+                "control.use_velocity_feedback": False,
+                # VRX X-layout's yaw torque sign is opposite the vessel driver convention.
+                "allocation.wrench_sign": [1.0, 1.0, -1.0],
+                "thrusters.reverse": [True, False, False, True],
             },
         ],
         output="screen",
@@ -184,7 +208,7 @@ def generate_launch_description():
         package="twist_mux",
         executable="twist_mux",
         name="twist_mux",
-        parameters=[os.path.join(pkg_robot, "config", "twist_mux.yaml")],
+        parameters=[os.path.join(pkg_robot, "config", "twist_mux.yaml"), {'use_sim_time': use_sim_time}],
         remappings=[("cmd_vel_out", "/cmd_vel")],
         output="screen",
     )
@@ -197,7 +221,7 @@ def generate_launch_description():
         output='screen',
         parameters=[{
             'robot_description': ParameterValue(robot_description, value_type=str),
-            'use_sim_time': False
+            'use_sim_time': use_sim_time
         }]
     )
 
@@ -211,7 +235,7 @@ def generate_launch_description():
         output='screen',
         parameters=[
             os.path.join(pkg_task3_sim, 'config', 'task3_ekf_global.yaml'),
-            {'publish_tf': False},
+            {'publish_tf': False, 'use_sim_time': use_sim_time},
         ],
         remappings=[('odometry/filtered', 'odometry/filtered/global')]
     )
@@ -222,13 +246,14 @@ def generate_launch_description():
         executable='field_boundary_publisher',
         name='field_boundary_publisher',
         parameters=[{
+            'use_sim_time': use_sim_time,
             'map_frame': 'map',
             'resolution': 0.2,
             'map_size_m': 80.0,
-            # GPS points fit in x=[-18, 18], y=[-11, 10]. The x margin also
-            # encloses the fixed docks, whose rear walls reach x=+/-21 m.
+            # Enclose all GPS points, including GPS9 at about y=-14.2 m,
+            # and the fixed docks whose rear walls reach x=+/-21 m.
             'field_size_x_m': 48.0,
-            'field_size_y_m': 28.0,
+            'field_size_y_m': 34.0,
             'field_center_x': 0.0,
             'field_center_y': 0.0,
             'boundary_cost': 100,
@@ -273,7 +298,8 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             os.path.join(pkg_robot, "launch", "nav2.launch.py")),
         launch_arguments={
-            'params_file': os.path.join(pkg_robot, 'config', 'nav2_params_task3_jazzy.yaml'),
+            'params_file': os.path.join(pkg_robot, 'config', f'nav2_params_task3_{ros_distro}.yaml'),
+            'use_sim_time': use_sim_time,
             'enable_diagnostics': 'false',
         }.items()
     )
@@ -292,10 +318,12 @@ def generate_launch_description():
             os.path.join(pkg_waypoint, "launch", "waypoint_publisher.launch.py")),
         launch_arguments={
             'task_type': task_type,
+            'use_sim_time': use_sim_time,
             'frame_id': 'map',
             'publish_rate_hz': '2.0',
             'use_dynamic_gate_midpoints': 'true',
             'run_full_sequence': run_full_sequence,
+            'skip_task3_start_gate': 'true',
         }.items()
     )
 
@@ -317,6 +345,9 @@ def generate_launch_description():
         startup_message,
         heading_arrow,
         actual_route,
+        use_dynamics_arg,
+        use_sensor_noise_arg,
+        use_sim_time_arg,
         driver_delay_arg,
         nav2_delay_arg,
         goal_delay_arg,

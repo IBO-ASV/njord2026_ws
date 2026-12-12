@@ -51,6 +51,7 @@ class VrxScenePointcloud(Node):
         self.declare_parameter("vertical_samples", 8)
         self.declare_parameter("sensor_x", 0.5)
         self.declare_parameter("sensor_z", 1.6)
+        self.declare_parameter("motion_start_offset_s", 0.0)
         self.origin_x = float(self.get_parameter("origin_x").value)
         self.origin_y = float(self.get_parameter("origin_y").value)
         self.primary_x = float(self.get_parameter("primary_world_x").value)
@@ -61,6 +62,7 @@ class VrxScenePointcloud(Node):
         self.vertical_samples = max(4, int(self.get_parameter("vertical_samples").value))
         self.sensor_x = float(self.get_parameter("sensor_x").value)
         self.sensor_z = float(self.get_parameter("sensor_z").value)
+        self.motion_start_offset_s = max(0.0, float(self.get_parameter("motion_start_offset_s").value))
         self.x = self.y = self.yaw = 0.0
         self._start_sim = self.get_clock().now().nanoseconds * 1e-9
         self._obstacles = self._load_obstacles(str(self.get_parameter("scenario_file").value))
@@ -177,7 +179,7 @@ class VrxScenePointcloud(Node):
     def _position_at_time(self, item, elapsed):
         if not item.motion:
             return item.x, item.y, item.yaw
-        delay = float(item.motion.get("start_delay_s", 0.0))
+        delay = float(item.motion.get("start_delay_s", 0.0)) + self.motion_start_offset_s
         speed = float(item.motion.get("speed_mps", 1.0))
         duration = float(item.motion.get("duration_s", 30.0))
         distance = min(max(0.0, elapsed - delay) * speed, duration * speed)
