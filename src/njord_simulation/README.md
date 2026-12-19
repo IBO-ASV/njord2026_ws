@@ -1,3 +1,5 @@
+[日本語版](README.ja.md)
+
 # Njord simulation entry point
 
 ## AGX pair hardware / simulation mode
