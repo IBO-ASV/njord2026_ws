@@ -4,6 +4,7 @@ import os
 
 
 _THREE_WHEEL_PROFILE_SETS = {
+    ("omni_dynamics.yaml", "omni_3wheel.urdf", "omni_md10c3.yaml"),
     (
         "omni_md10c3.yaml",
         "omni_3wheel.urdf",
@@ -37,7 +38,7 @@ def validate_thruster_profile_combination(
         os.path.basename(str(thruster_serial_config_file)),
     )
     selects_three_wheel_file = any(
-        value.startswith("omni_md10c3") or value == "omni_3wheel.urdf"
+        value.startswith("omni_md10c3") or value in ("omni_3wheel.urdf", "omni_dynamics.yaml")
         for value in selected
     )
     if selects_three_wheel_file and selected not in _THREE_WHEEL_PROFILE_SETS:

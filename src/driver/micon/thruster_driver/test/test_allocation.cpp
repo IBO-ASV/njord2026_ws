@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include "thruster_driver/allocation.hpp"
+#include "thruster_driver/omni_dynamics.hpp"
 
 namespace
 {
@@ -108,4 +111,38 @@ TEST(OmniKinematics, SaturatesAndAppliesPerWheelReverse)
   reversed[1].reverse = true;
   const auto yaw = njord::thruster_driver::bodyTwistToWheelDuty(reversed, 0.0, 0.0, 0.10);
   EXPECT_LT(yaw[1], 0.0);
+}
+
+TEST(OmniDynamics, UsesPlanarInertiaAndBodyFrameCoriolisTerms)
+{
+  const njord::thruster_driver::OmniDynamicsParameters p{
+    10.0, 2.0, {1.0, 2.0, 3.0}, {0.0, 0.0, 0.0}};
+  const auto wrench = njord::thruster_driver::omniDynamicsWrench(
+    p, {1.0, 0.0, 0.0}, {0.5, 0.2, 0.1});
+  EXPECT_NEAR(wrench[0], 4.8, 1e-12);
+  EXPECT_NEAR(wrench[1], -3.5, 1e-12);
+  EXPECT_NEAR(wrench[2], -0.6, 1e-12);
+}
+
+TEST(OmniDynamics, RejectsUnknownMassAndNonFiniteFeedback)
+{
+  njord::thruster_driver::OmniDynamicsParameters p{
+    0.0, 2.0, {1.0, 1.0, 1.0}, {0.0, 0.0, 0.0}};
+  EXPECT_THROW(njord::thruster_driver::omniDynamicsWrench(p, {}, {}), std::invalid_argument);
+  p.mass_kg = 10.0;
+  EXPECT_THROW(njord::thruster_driver::omniDynamicsWrench(
+    p, {}, {std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0}), std::invalid_argument);
+}
+
+TEST(OmniDynamics, InvertsIdentifiedAccelerationModel)
+{
+  const std::array<double, 9> a{-1,0,0, 0,-1,0, 0,0,-1};
+  const std::array<double, 9> b{2,0,0, 0,4,0, 0,0,5};
+  const auto duty = njord::thruster_driver::identifiedDynamicsDuty(
+    a, b, {0, 0, 0}, {2, 2, 2}, {1, 0, 0}, {0.5, 0.2, 0.1});
+  EXPECT_NEAR(duty[0], 0.75, 1e-12);
+  EXPECT_NEAR(duty[1], -0.05, 1e-12);
+  EXPECT_NEAR(duty[2], -0.02, 1e-12);
+  EXPECT_THROW(njord::thruster_driver::identifiedDynamicsDuty(
+    a, {}, {}, {1,1,1}, {}, {}), std::invalid_argument);
 }

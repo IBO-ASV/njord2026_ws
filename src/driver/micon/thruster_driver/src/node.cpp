@@ -1,6 +1,7 @@
 #include "thruster_driver/node.hpp"
 
 #include "thruster_driver/allocation.hpp"
+#include "thruster_driver/omni_dynamics.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -122,9 +123,10 @@ ThrusterDriverNode::ThrusterDriverNode(const rclcpp::NodeOptions & options)
   }
   actuator_model_ = toLower(
     this->declare_parameter<std::string>("actuator_model", "wrench_allocation"));
-  if (actuator_model_ != "wrench_allocation" && actuator_model_ != "omni_wheel_duty") {
+  if (actuator_model_ != "wrench_allocation" && actuator_model_ != "omni_wheel_duty" &&
+    actuator_model_ != "omni_dynamics" && actuator_model_ != "omni_identified_dynamics") {
     throw std::runtime_error(
-            "actuator_model must be 'wrench_allocation' or 'omni_wheel_duty'");
+            "invalid actuator_model");
   }
 
   loadThrusterConfigs();
@@ -135,6 +137,20 @@ ThrusterDriverNode::ThrusterDriverNode(const rclcpp::NodeOptions & options)
     omni_wheel_radius_m_ = this->declare_parameter<double>("omni.wheel_radius_m", 0.0);
     omni_duty_per_wheel_rad_s_ = getDoubleVector(
       "omni.duty_per_wheel_rad_s", std::vector<double>(thrusters_.size(), 0.0));
+  }
+  if (actuator_model_ == "omni_dynamics") {
+    mass_ = this->declare_parameter<double>("omni.mass_kg", 0.0);
+    iz_ = this->declare_parameter<double>("omni.yaw_inertia_kg_m2", 0.0);
+    omni_force_per_duty_ = getDoubleVector("omni.force_per_duty_n", {});
+    omni_response_rate_ = getDoubleVector("omni.response_rate_per_sec", {});
+    omni_linear_damping_ = getDoubleVector("omni.linear_damping", {});
+  }
+  if (actuator_model_ == "omni_identified_dynamics") {
+    identified_a_ = getDoubleVector("omni.identified_a", {});
+    identified_b_ = getDoubleVector("omni.identified_b", {});
+    identified_bias_ = getDoubleVector("omni.identified_bias", {});
+    identified_max_velocity_ = getDoubleVector("omni.identified_max_velocity", {});
+    omni_response_rate_ = getDoubleVector("omni.response_rate_per_sec", {});
   }
   validateThrusterConfigs();
 
@@ -236,6 +252,32 @@ void ThrusterDriverNode::dutyArrayCallback(const std_msgs::msg::Int16MultiArray:
 
 void ThrusterDriverNode::odomCallback(const nav_msgs::msg::Odometry::SharedPtr msg)
 {
+  if ((actuator_model_ == "omni_dynamics" || actuator_model_ == "omni_identified_dynamics") &&
+    (msg->child_frame_id != "base_link" ||
+    !std::isfinite(msg->twist.twist.linear.x) ||
+    !std::isfinite(msg->twist.twist.linear.y) ||
+    !std::isfinite(msg->twist.twist.angular.z)))
+  {
+    have_feedback_ = false;
+    return;
+  }
+  if (actuator_model_ == "omni_dynamics" || actuator_model_ == "omni_identified_dynamics") {
+    const double stamp = static_cast<double>(msg->header.stamp.sec) +
+      static_cast<double>(msg->header.stamp.nanosec) * 1e-9;
+    const double age = this->now().seconds() - stamp;
+    if (stamp <= 0.0 || !std::isfinite(age) || age < -0.1 || age > feedback_timeout_sec_) {
+      have_feedback_ = false;
+      return;
+    }
+  }
+  if (actuator_model_ == "omni_identified_dynamics" &&
+    (std::abs(msg->twist.twist.linear.x) > identified_max_velocity_[0] ||
+    std::abs(msg->twist.twist.linear.y) > identified_max_velocity_[1] ||
+    std::abs(msg->twist.twist.angular.z) > identified_max_velocity_[2]))
+  {
+    have_feedback_ = false;
+    return;
+  }
   meas_surge_ = msg->twist.twist.linear.x;
   meas_sway_ = msg->twist.twist.linear.y;
   meas_yaw_ = msg->twist.twist.angular.z;
@@ -263,9 +305,64 @@ void ThrusterDriverNode::controlTimerCallback()
     return;
   }
 
+  // A zero command is a stop, never a model-bias-driven motion request.
+  if ((actuator_model_ == "omni_dynamics" || actuator_model_ == "omni_identified_dynamics") &&
+    latest_cmd_.linear.x == 0.0 && latest_cmd_.linear.y == 0.0 && latest_cmd_.angular.z == 0.0)
+  {
+    publishCommands(std::vector<double>(thrusters_.size(), 0.0));
+    return;
+  }
+
   std::vector<double> commands;
   if (actuator_model_ == "omni_wheel_duty") {
     commands = computeOmniWheelDuty();
+  } else if (actuator_model_ == "omni_identified_dynamics") {
+    std::array<double, 9> a{}, b{};
+    std::array<double, 3> bias{}, rate{};
+    std::copy(identified_a_.begin(), identified_a_.end(), a.begin());
+    std::copy(identified_b_.begin(), identified_b_.end(), b.begin());
+    std::copy(identified_bias_.begin(), identified_bias_.end(), bias.begin());
+    std::copy(omni_response_rate_.begin(), omni_response_rate_.end(), rate.begin());
+    try {
+      const auto duty = identifiedDynamicsDuty(a, b, bias, rate,
+        {clamp(latest_cmd_.linear.x, -max_linear_x_, max_linear_x_),
+          clamp(latest_cmd_.linear.y, -max_linear_y_, max_linear_y_),
+          clamp(latest_cmd_.angular.z, -max_angular_z_, max_angular_z_)},
+        {meas_surge_, meas_sway_, meas_yaw_});
+      commands.assign(duty.begin(), duty.end());
+    } catch (const std::invalid_argument & error) {
+      RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "invalid dynamics result: %s", error.what());
+      publishCommands(std::vector<double>(thrusters_.size(), 0.0));
+      return;
+    }
+    double peak = 0.0;
+    for (double value : commands) peak = std::max(peak, std::abs(value));
+    if (peak > duty_limit_) {
+      for (double & value : commands) value *= duty_limit_ / peak;
+    }
+  } else if (actuator_model_ == "omni_dynamics") {
+    const OmniDynamicsParameters dynamics{mass_, iz_,
+      {omni_response_rate_[0], omni_response_rate_[1], omni_response_rate_[2]},
+      {omni_linear_damping_[0], omni_linear_damping_[1], omni_linear_damping_[2]}};
+    const auto wrench = omniDynamicsWrench(dynamics,
+      {clamp(latest_cmd_.linear.x, -max_linear_x_, max_linear_x_),
+        clamp(latest_cmd_.linear.y, -max_linear_y_, max_linear_y_),
+        clamp(latest_cmd_.angular.z, -max_angular_z_, max_angular_z_)},
+      {meas_surge_, meas_sway_, meas_yaw_});
+    std::vector<ThrusterGeometry> geometry;
+    for (size_t i = 0; i < thrusters_.size(); ++i) {
+      const auto & wheel = thrusters_[i];
+      geometry.push_back({wheel.x, wheel.y, wheel.angle_rad, omni_force_per_duty_[i], wheel.reverse});
+    }
+    commands = njord::thruster_driver::allocateWrench(
+      geometry, {clamp(wrench[0], -max_surge_wrench_, max_surge_wrench_),
+        clamp(wrench[1], -max_sway_wrench_, max_sway_wrench_),
+        clamp(wrench[2], -max_yaw_wrench_, max_yaw_wrench_)}, allocation_regularization_);
+    double peak = 0.0;
+    for (double value : commands) peak = std::max(peak, std::abs(value));
+    if (peak > duty_limit_) {
+      for (double & value : commands) value *= duty_limit_ / peak;
+    }
   } else {
     const std::vector<double> wrench = computeWrench(dt);
     std::vector<double> allocation_wrench = wrench;
@@ -398,6 +495,61 @@ void ThrusterDriverNode::validateThrusterConfigs() const
     for (const double gain : omni_duty_per_wheel_rad_s_) {
       if (!std::isfinite(gain) || gain < 0.0) {
         throw std::runtime_error("omni.duty_per_wheel_rad_s must be finite and non-negative");
+      }
+    }
+  }
+
+  if (actuator_model_ == "omni_identified_dynamics") {
+    const auto positive = [](double v) {return std::isfinite(v) && v > 0.0;};
+    if (thrusters_.size() != 3 || input_mode_ != "cmd_vel" || output_mode_ != "duty_ratio" ||
+      !use_velocity_feedback_ || !stop_on_feedback_timeout_ ||
+      !positive(feedback_timeout_sec_) || !positive(watchdog_timeout_sec_) ||
+      !positive(duty_limit_) || duty_limit_ > 0.5 ||
+      identified_a_.size() != 9 || identified_b_.size() != 9 ||
+      identified_bias_.size() != 3 || omni_response_rate_.size() != 3 ||
+      identified_max_velocity_.size() != 3 ||
+      !std::all_of(identified_max_velocity_.begin(), identified_max_velocity_.end(), positive) ||
+      deadzone_pos_ != 0.0 || deadzone_neg_ != 0.0) {
+      throw std::runtime_error("identified dynamics requires a valid fitted model and fresh feedback");
+    }
+    for (const auto & wheel : thrusters_) {
+      if (wheel.reverse || wheel.forward_gain != 1.0 || wheel.reverse_gain != 1.0 || wheel.offset != 0.0) {
+        throw std::runtime_error("identified model already includes wheel signs and static effects");
+      }
+    }
+    std::array<double, 9> a{}, b{};
+    std::array<double, 3> bias{}, rate{};
+    std::copy(identified_a_.begin(), identified_a_.end(), a.begin());
+    std::copy(identified_b_.begin(), identified_b_.end(), b.begin());
+    std::copy(identified_bias_.begin(), identified_bias_.end(), bias.begin());
+    std::copy(omni_response_rate_.begin(), omni_response_rate_.end(), rate.begin());
+    (void)identifiedDynamicsDuty(a, b, bias, rate, {}, {});
+  }
+
+  if (actuator_model_ == "omni_dynamics") {
+    const auto positive = [](double v) {return std::isfinite(v) && v > 0.0;};
+    const auto nonnegative = [](double v) {return std::isfinite(v) && v >= 0.0;};
+    if (input_mode_ != "cmd_vel" || output_mode_ != "duty_ratio" ||
+      !use_velocity_feedback_ || !stop_on_feedback_timeout_ ||
+      !positive(feedback_timeout_sec_) || !positive(watchdog_timeout_sec_) ||
+      !positive(mass_) || !positive(iz_) || !positive(duty_limit_) || duty_limit_ > 0.5 ||
+      !positive(max_surge_wrench_) || !positive(max_sway_wrench_) || !positive(max_yaw_wrench_) ||
+      omni_force_per_duty_.size() != thrusters_.size() ||
+      omni_response_rate_.size() != 3 || omni_linear_damping_.size() != 3 ||
+      !std::all_of(omni_force_per_duty_.begin(), omni_force_per_duty_.end(), positive) ||
+      !std::all_of(omni_response_rate_.begin(), omni_response_rate_.end(), positive) ||
+      !std::all_of(omni_linear_damping_.begin(), omni_linear_damping_.end(), nonnegative))
+    {
+      throw std::runtime_error("omni_dynamics requires measured positive mass, inertia, wheel force gains, feedback and valid limits");
+    }
+    // Static nonlinear mappings would invalidate the identified force model and
+    // change the common scaling used for the allocation limit.
+    if (deadzone_pos_ != 0.0 || deadzone_neg_ != 0.0) {
+      throw std::runtime_error("omni_dynamics requires zero static deadzones");
+    }
+    for (const auto & wheel : thrusters_) {
+      if (wheel.forward_gain != 1.0 || wheel.reverse_gain != 1.0 || wheel.offset != 0.0) {
+        throw std::runtime_error("omni_dynamics requires identity static mapping");
       }
     }
   }

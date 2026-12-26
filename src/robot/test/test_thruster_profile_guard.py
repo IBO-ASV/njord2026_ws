@@ -21,6 +21,9 @@ class TestThrusterProfileGuard(unittest.TestCase):
             "true", "omni_md10c3.yaml", "omni_3wheel.urdf", "omni_md10c3.yaml"
         )
         validate_thruster_profile_combination(
+            "true", "omni_dynamics.yaml", "omni_3wheel.urdf", "omni_md10c3.yaml"
+        )
+        validate_thruster_profile_combination(
             "true",
             "omni_md10c3_calibration.yaml",
             "omni_3wheel.urdf",
@@ -30,6 +33,7 @@ class TestThrusterProfileGuard(unittest.TestCase):
     def test_partial_three_wheel_profile_is_rejected(self):
         for selected in (
             ("omni_md10c3.yaml", "robot.urdf_modified.urdf", "esc4_force.yaml"),
+            ("omni_dynamics.yaml", "robot.urdf_modified.urdf", "esc4_force.yaml"),
             ("config.yaml", "omni_3wheel.urdf", "esc4_force.yaml"),
             ("config.yaml", "robot.urdf_modified.urdf", "omni_md10c3.yaml"),
         ):

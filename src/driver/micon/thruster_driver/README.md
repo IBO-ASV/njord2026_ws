@@ -129,3 +129,9 @@ profiles select their dedicated three-element configuration.  External or
 ad-hoc publishers must meet the same exact-length contract.
 
 <!-- End of profile-specific contract. -->
+
+3輪の実測に基づく局所動力学 `config/omni_dynamics.yaml` は、車体速度と
+実際に適用された各輪dutyから同定したA/B/cを必要とする。既定B=0では起動できない。
+計測・別試行での検証・UART適用dutyテレメトリ・船体同定との違いは
+[陸上3輪と船体の同定手順](../../../../docs/operations/ground_and_thruster_identification.md)
+を参照する。既定の `omni_md10c3.yaml` は従来の運動学モードを維持する。

@@ -43,6 +43,9 @@ install(TARGETS
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME})
 
+install(PROGRAMS scripts/identify_body_dynamics.py scripts/identification_bag_to_csv.py
+  DESTINATION lib/${PROJECT_NAME})
+
 install(DIRECTORY include/
   DESTINATION include)
 
@@ -51,12 +54,15 @@ install(DIRECTORY launch config
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_identify_body_dynamics test/test_identify_body_dynamics.py)
+  ament_add_pytest_test(test_identification_bag_to_csv test/test_identification_bag_to_csv.py)
   find_package(micon_driver_fd REQUIRED)
   ament_add_gtest(test_allocation test/test_allocation.cpp)
   target_link_libraries(test_allocation thruster_allocation)
   ament_add_gtest(test_node_safety test/test_node_safety.cpp)
   target_link_libraries(test_node_safety thruster_driver_component)
-  ament_target_dependencies(test_node_safety rclcpp geometry_msgs std_msgs)
+  ament_target_dependencies(test_node_safety rclcpp geometry_msgs nav_msgs std_msgs)
   ament_add_gtest(test_omni_profile_pipeline test/test_omni_profile_pipeline.cpp)
   target_compile_definitions(test_omni_profile_pipeline PRIVATE
     THRUSTER_DRIVER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"

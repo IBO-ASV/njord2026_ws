@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "geometry_msgs/msg/twist.hpp"
+#include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/float32_multi_array.hpp"
 #include "thruster_driver/node.hpp"
@@ -144,6 +145,97 @@ TEST(ThrusterDriverNodeSafety, RejectsNonFiniteTwistAndUsesSteadyWatchdog)
   executor.remove_node(driver);
   output_sub.reset();
   cmd_pub.reset();
+  io.reset();
+  driver.reset();
+  rclcpp::shutdown();
+}
+
+TEST(ThrusterDriverNodeSafety, IdentifiedDynamicsRequiresValidFeedbackAndStopsOnTimeout)
+{
+  if (!rclcpp::ok()) {rclcpp::init(0, nullptr);}
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({
+    rclcpp::Parameter("input_mode", "cmd_vel"),
+    rclcpp::Parameter("actuator_model", "omni_identified_dynamics"),
+    rclcpp::Parameter("robot_description", std::string(kThreeWheelUrdf)),
+    rclcpp::Parameter("control.rate_hz", 50.0),
+    rclcpp::Parameter("control.use_velocity_feedback", true),
+    rclcpp::Parameter("control.feedback_timeout_sec", 0.12),
+    rclcpp::Parameter("control.stop_on_feedback_timeout", true),
+    rclcpp::Parameter("safety.watchdog_timeout_sec", 0.12),
+    rclcpp::Parameter("safety.actuator_configuration_confirmed", true),
+    rclcpp::Parameter("output.mode", "duty_ratio"),
+    rclcpp::Parameter("output.duty_limit", 0.5),
+    rclcpp::Parameter("omni.identified_a", std::vector<double>(9, 0.0)),
+    rclcpp::Parameter("omni.identified_b", std::vector<double>{1,0,0,0,1,0,0,0,1}),
+    rclcpp::Parameter("omni.identified_bias", std::vector<double>(3, 0.0)),
+    rclcpp::Parameter("omni.identified_max_velocity", std::vector<double>{1,1,1}),
+    rclcpp::Parameter("omni.response_rate_per_sec", std::vector<double>{1,1,1}),
+    rclcpp::Parameter("thrusters.ids", std::vector<std::string>{"a", "b", "c"}),
+    rclcpp::Parameter("thrusters.links", std::vector<std::string>{"left_front", "rear", "right_front"}),
+    rclcpp::Parameter("thrusters.angle_rad", std::vector<double>{2.617994, -1.570796, 0.523599}),
+    rclcpp::Parameter("topics.cmd_vel", "/identified_test_cmd"),
+    rclcpp::Parameter("topics.feedback_odometry", "/identified_test_odom"),
+    rclcpp::Parameter("topics.sim_thruster_command", "/identified_test_duty"),
+  });
+  auto invalid_options = options;
+  auto invalid_parameters = invalid_options.parameter_overrides();
+  for (auto & parameter : invalid_parameters) {
+    if (parameter.get_name() == "omni.identified_b") {
+      parameter = rclcpp::Parameter("omni.identified_b", std::vector<double>(9, 0.0));
+    }
+  }
+  invalid_options.parameter_overrides(invalid_parameters);
+  EXPECT_THROW(std::make_shared<njord::thruster_driver::ThrusterDriverNode>(invalid_options),
+    std::invalid_argument);
+  auto driver = std::make_shared<njord::thruster_driver::ThrusterDriverNode>(options);
+  auto io = std::make_shared<rclcpp::Node>("identified_safety_test_io");
+  auto command = io->create_publisher<geometry_msgs::msg::Twist>("/identified_test_cmd", 10);
+  auto odometry = io->create_publisher<nav_msgs::msg::Odometry>("/identified_test_odom", 10);
+  std::vector<float> output;
+  auto subscription = io->create_subscription<std_msgs::msg::Float32MultiArray>(
+    "/identified_test_duty", 10, [&output](const std_msgs::msg::Float32MultiArray::SharedPtr msg) {output = msg->data;});
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(driver);
+  executor.add_node(io);
+  spinFor(executor, 100ms);
+  geometry_msgs::msg::Twist cmd;
+  cmd.linear.x = 0.1;
+  nav_msgs::msg::Odometry odom;
+  auto publish_odom = [&]() {odom.header.stamp = io->now(); odometry->publish(odom);};
+  odom.child_frame_id = "wrong_frame";
+  for (int i = 0; i < 10; ++i) {command->publish(cmd); publish_odom(); spinFor(executor, 10ms);}
+  EXPECT_TRUE(isAllZero(output));
+  odom.child_frame_id = "base_link";
+  for (int i = 0; i < 10; ++i) {command->publish(cmd); publish_odom(); spinFor(executor, 10ms);}
+  ASSERT_EQ(output.size(), 3U);
+  EXPECT_NEAR(output[0], 0.1, 1e-5);
+  cmd.linear.x = 0.8;
+  cmd.linear.y = 0.4;
+  for (int i = 0; i < 10; ++i) {command->publish(cmd); publish_odom(); spinFor(executor, 10ms);}
+  EXPECT_NEAR(output[0], 0.5, 1e-5);
+  EXPECT_NEAR(output[1], 0.25, 1e-5);
+  cmd.linear.x = 0.1;
+  cmd.linear.y = 0.0;
+  odom.header.stamp = rclcpp::Time(1, 0);
+  for (int i = 0; i < 10; ++i) {command->publish(cmd); odometry->publish(odom); spinFor(executor, 10ms);}
+  EXPECT_TRUE(isAllZero(output));
+  odom.twist.twist.linear.x = 2.0;
+  for (int i = 0; i < 10; ++i) {command->publish(cmd); publish_odom(); spinFor(executor, 10ms);}
+  EXPECT_TRUE(isAllZero(output));
+  odom.twist.twist.linear.x = 0.0;
+  geometry_msgs::msg::Twist zero;
+  for (int i = 0; i < 10; ++i) {command->publish(zero); publish_odom(); spinFor(executor, 10ms);}
+  EXPECT_TRUE(isAllZero(output));
+  for (int i = 0; i < 10; ++i) {command->publish(cmd); publish_odom(); spinFor(executor, 10ms);}
+  EXPECT_NEAR(output[0], 0.1, 1e-5);
+  for (int i = 0; i < 25; ++i) {command->publish(cmd); spinFor(executor, 10ms);}
+  EXPECT_TRUE(isAllZero(output));
+  executor.remove_node(io);
+  executor.remove_node(driver);
+  subscription.reset();
+  odometry.reset();
+  command.reset();
   io.reset();
   driver.reset();
   rclcpp::shutdown();

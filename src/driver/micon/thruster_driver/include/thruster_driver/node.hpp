@@ -8,6 +8,7 @@
 #include <std_msgs/msg/int16_multi_array.hpp>
 #include <std_msgs/msg/float32_multi_array.hpp>
 
+#include <array>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -123,6 +124,13 @@ private:
   std::string actuator_model_{"wrench_allocation"};
   double omni_wheel_radius_m_{0.0};
   std::vector<double> omni_duty_per_wheel_rad_s_;
+  std::vector<double> omni_force_per_duty_;
+  std::vector<double> omni_response_rate_;
+  std::vector<double> omni_linear_damping_;
+  std::vector<double> identified_a_;
+  std::vector<double> identified_b_;
+  std::vector<double> identified_bias_;
+  std::vector<double> identified_max_velocity_;
 
   geometry_msgs::msg::Twist latest_cmd_;
   // This is a hardware-output watchdog.  It deliberately uses a monotonic
