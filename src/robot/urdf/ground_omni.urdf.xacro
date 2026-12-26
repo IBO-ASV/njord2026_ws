@@ -4,9 +4,8 @@
   <xacro:arg name="sensor_height_offset" default="0.0"/>
   <xacro:arg name="zikoiti_xyz" default="0 0 ${0.26 + float('$(arg sensor_height_offset)')}"/>
   <xacro:arg name="zikoiti_rpy" default="0 0 0"/>
-  <!-- Placeholder coordinates until the two antenna positions are measured. -->
-  <xacro:arg name="gnss_primary_xyz" default="0 0 0"/>
-  <xacro:arg name="gnss_secondary_xyz" default="0 0 0"/>
+  <xacro:arg name="gnss_primary_xyz" default="0 -0.100 0"/>
+  <xacro:arg name="gnss_secondary_xyz" default="0 0.100 0"/>
   <link name="base_link"/>
   <link name="omni_front"/>
   <joint name="omni_front_joint" type="fixed">

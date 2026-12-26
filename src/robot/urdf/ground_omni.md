@@ -4,7 +4,7 @@
 
 `base_link` → `zikoiti_base` の下に、ZED2i左カメラ（`zed2i_left_camera_frame`）、MID-360（`livox_frame`）、GNSS主・副アンテナ（`gnss_link`、`gnss_sub_link`）を固定する。取付部品全体の位置・姿勢は `zikoiti_xyz`（m）と `zikoiti_rpy`（rad）でまとめて調整できる。`zikoiti_xyz` を省略した場合は `0 0 (0.26 + sensor_height_offset)` となる。
 
-アンテナの位置は `zikoiti_base` から見た実測座標を `gnss_primary_xyz` と `gnss_secondary_xyz` に指定する。現時点では両方とも仮値の `0 0 0`。UM982の方位補正パラメータ `heading_baseline_yaw_rad` はURDFとは別に設定する。
+アンテナ1（主）とアンテナ2（副）は `zikoiti_base` 基準でそれぞれ Y = −100 mm と +100 mm に配置する。X と Z は両方とも 0 m と仮定する。各アンテナの位置は `gnss_primary_xyz` と `gnss_secondary_xyz` で調整できる。UM982の方位補正パラメータ `heading_baseline_yaw_rad` はURDFとは別に設定する。
 
 駆動プロファイルは生成済みの `omni_3wheel.urdf` を読むため、変更時は同ファイルを再生成する。
 
