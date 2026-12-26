@@ -1,88 +1,19 @@
-# 3輪オムニ MD10C firmware（既定ロック・校正専用モード付き）
+# 3輪オムニ MD10Cファームウェア
 
-これは3輪オムニ台車用の専用ESP32 firmwareである。既存の水上機用4 ESC firmware
-[`../../firm1/firm1.ino`](../../firm1/firm1.ino)を置き換えない。水上機は従来どおり
-message type `0x01`・4個の推力 `[N]` を使用する。本firmwareは type `0x02`・3個の
-signed duty ratioだけを受理するため、誤ったprofileのパケットを出力に反映しない。
+このスケッチは3輪陸上機専用。水上用4 ESCスケッチとはUART形式が異なる。version 1 / type 0x02、符号付きdutyのfloat32を3個とflagsをCOBS・CRC付きで受ける。ホストは `omni_md10c3.yaml` の3輪専用プロファイルを使う。
 
-## 基板照合済みI/O
-
-ユーザー指定の `Njord_2025_Thruster Controle.kicad_pcb` で照合した対応は以下である。
-
-| 輪（ROS順） | 位置角 | 基板ネット | ESP32 PWM GPIO | DIR GPIO |
+| UART順 | 車輪の位置角 | コネクタ | PWM GPIO | DIR GPIO |
 |---|---:|---|---:|---:|
-| 左前 `LF` | +60° | PWM1 | 16 | 25 |
-| 後 `REAR` | 180° | PWM2 | 4 | 26 |
-| 右前 `RF` | -60° | PWM3 | 18 | 27 |
+| 1 | 0° | J5 | 18 | 25 (G) |
+| 2 | +120° | J4 | 17 | 26 (Y) |
+| 3 | −120° | J3 | 16 | 27 (R) |
 
-座標は `+x=前、+y=左、反時計回り正`、車輪中心半径は `0.300 m`、外径は
-`127 mm`（車輪半径 `0.0635 m`）である。正の駆動方向は円周接線を仮定しているが、
-各MD10Cの極性は未確認である。`omni_md10c3.ino` の `kDirectionInverted` を校正結果に
-従い**輪ごとに**設定する。配置やGPIOの確認だけから極性を推測してはならない。
+J2のGPIO4はLOW固定。GPIO14はFET制御、GPIO15はリレー状態応答であり、独立した物理緊停入力ではない。GPIO25〜27はDIRに使うためLED指令には使わない。ROS YAMLの各輪の配列はUART順であり、対応を変更する場合は全配列を一緒に並べ替える。正転極性は未確認。
 
-## 通信
+PWMは20 kHz・11 bit。各輪の符号付きdutyは±0.5以下、1フレームの変化は実PWMカウントで0.2以下。反転時は別フレームで0に到達してからDIRを切り替える。車輪停止の検出や時間待ちはない。soft緊停、無効フレーム、250 msの通信途絶で即時PWM 0・FET LOW。部分フレームのタイムアウトは50 ms。
 
-UARTは115200 bps、8N1、COBS終端 `0x00`、CRC-16/CCITT-FALSEである。
+**既定では通常出力も校正出力もロックされている。** `kMotorOutputEnabled` と `kCalibrationOutputEnabled` は両方false。ホスト通常設定にも `safety.actuator_configuration_confirmed: false` がある。校正モードは一輪、duty ±0.15、最大1秒に制限する。極性と配線を確認し、必要なモードのみ設定してからビルドすること。
 
-| フィールド | 値 |
-|---|---|
-| version | `0x01` |
-| type | `0x02` (`OMNI_MD10C3_DUTY`) |
-| payload | `float32 duty_lf, duty_rear, duty_rf, uint8 flags` |
-| raw frame | 20 byte |
-| emergency flag | bit3 |
+基板J6はフォトリレー出力でありDIRにプルダウンが必要。U3/U4 ADuM1200はESP32電源断時にPWMがHighになるおそれがある。モーター電源はESP32起動後に入れ、ESP32電源を切る前に遮断する。配線詳細は `~/Njord2025_Thruster_PCB/README.md` を参照する。ESP32書き込み時はモーター電源を切る。
 
-`micon_driver_fd/config/omni_md10c3.yaml` の `command_profile:=md10c3_duty` がこれを送る。
-payloadは校正済みの物理速度・回転数・推力ではなく、符号付き duty 比である。
-
-## 安全動作
-
-- 起動時、PWM初期化失敗、フレーム不正、CRC不一致、NaN/Infでは**全chを直ちに
-  PWM=0、DIR=LOW**にする。途中まで届いたフレームはbyte間または全体の経過が50 msに
-  達した時点で破棄し、通信watchdog遷移時も破棄する。次のdelimiterまで後半だけを
-  受理しない。
-- 初期化・soft emergency stop・250 msの有効通信途絶では、全PWMを0、全DIRをLOWにする。
-- 有限値もfirmware内で `abs(duty) <= 0.50` に再clampする。host側にも同じ上限がある。
-- 正負が切り替わるchは、PWMを0にして2 ms待ってからDIRを切り替える。hostの疑似TTY
-  テストでも正負符号がそのまま専用packetへ保存されることを確認する。
-- `kMotorOutputEnabled` と `kCalibrationOutputEnabled` は既定で `false`。そのまま
-  コンパイルしても出力は必ず0である。両方を同時に `true` にするとコンパイルエラーに
-  なる。校正モードは一輪のみ、`abs(duty) <= 0.15`、連続1秒で停止ラッチとする。
-- PWMはMD10Cが許容する最大20 kHzのまま、ESP32 LEDCで成立する11 bitを使う。各
-  `ledcAttach` / 初期化時のゼロ書込みを確認し、失敗時はPWMをdetachして全GPIOをLOWの
-  ままラッチする。
-- この基板のMD10C profileには検証済みの独立した物理E-stop入力を定義していない。実機の
-  電源遮断・非常停止系を別途確認し、出力ロック解除前に試験すること。
-
-## 校正と有効化（実機ではまだ実施しない）
-
-1. 台車を持ち上げるか、車輪を完全に浮かせる。物理E-stop、電源遮断、監視者を準備する。
-2. まず両方の出力flagを `false` のままcompileして、出力ロック状態であることを確認する。
-   uploadは電源を切り、明示承認後だけ実施する。
-3. **極性確認だけ**を許可するとき、`kMotorOutputEnabled=false` を保ち、
-   `kCalibrationOutputEnabled=true` だけにしてbuild/uploadする。通常profileではなく、下の
-   3個を必ず組にして選び、`/omni_calibration_duty_int16` に一輪だけのInt16配列を送る。
-
-   ```text
-   thruster_config_file:=<thruster_driver>/config/omni_md10c3_calibration.yaml
-   thruster_robot_description_file:=<robot>/urdf/omni_3wheel.urdf
-   thruster_serial_config_file:=<micon_driver_fd>/config/omni_md10c3_calibration.yaml
-   ```
-
-   例: `[50, 0, 0]` はLFだけに +0.05 duty を要求する。hostは0.15、firmwareは
-   一輪・0.15・連続1秒で二重に制限し、通信が途絶してもloop側で停止ラッチする。ゼロまたは
-   emergency frameを受けるまで次のpulseを拒否する。実機への送信は本手順書だけでは
-   許可されない。
-4. 期待する接線方向と逆なら、その輪だけfirmwareの `kDirectionInverted` を変更する。
-   `duty_array` はYAMLの `reverse` を通らないため、校正時に通常profileの `reverse` を
-   併用して補正してはならない。通常profileの `reverse` は `false` のまま維持する。
-5. 3輪の極性・物理停止・配線記録をレビュー後、校正flagを再び `false` にし、通常運用を
-   許可する場合だけ `kMotorOutputEnabled=true` と通常YAMLの
-   `safety.actuator_configuration_confirmed:=true` を同じ試験記録で解除する。最初の地上試験は
-   duty 0.05以下、1方向ずつ、短時間に限定する。
-6. 速度・回頭の校正は外部自己位置（モーションキャプチャ、既知距離のタイム計測、または
-   LiDAR/GNSSの妥当性確認済みodometry）で行う。エンコーダ無しのため、`cmd_vel`を物理速度と
-   解釈せず、方向ごとの不感帯・正負非対称・電圧低下を別表に記録する。
-
-`abs(duty) <= 0.50` は安全保証ではない。衝突、転倒、電流、配線、床面に応じて上の開始値より
-さらに下げ、異常時はただちに物理E-stopと電源遮断を使う。
+ビルド例: `arduino-cli compile --fqbn esp32:esp32:esp32 Docs/firmware/omni_md10c3`。このブランチのファームウェアは既に実機に書かれた `firm1` とは異なり、そのままでは通信できない。

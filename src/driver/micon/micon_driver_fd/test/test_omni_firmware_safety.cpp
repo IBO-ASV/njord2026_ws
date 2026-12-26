@@ -48,3 +48,21 @@ TEST(OmniFirmwareSafety, UsesRolloverSafeDeadline)
   EXPECT_TRUE(omni_md10c3::elapsedAtLeast(4U, 0xFFFFFFF0U, 20U));
   EXPECT_FALSE(omni_md10c3::elapsedAtLeast(4U, 0xFFFFFFF0U, 21U));
 }
+
+TEST(OmniFirmwareSafety, LimitsStepsAndPassesThroughZeroBeforeReversing)
+{
+  int32_t duty = 0;
+  duty = omni_md10c3::stepPwm(duty, 1023, 11);
+  EXPECT_EQ(duty, 409);
+  duty = omni_md10c3::stepPwm(duty, 1023, 11);
+  EXPECT_EQ(duty, 818);
+  duty = omni_md10c3::stepPwm(duty, 1023, 11);
+  EXPECT_EQ(duty, 1023);
+  duty = omni_md10c3::stepPwm(duty, -1023, 11);
+  EXPECT_EQ(duty, 614);
+  duty = omni_md10c3::stepPwm(duty, -1023, 11);
+  EXPECT_EQ(duty, 205);
+  duty = omni_md10c3::stepPwm(duty, -1023, 11);
+  EXPECT_EQ(duty, 0);
+  EXPECT_EQ(omni_md10c3::stepPwm(duty, -1023, 11), -409);
+}

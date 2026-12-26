@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<robot name="njord_ground_omni" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- base_link is at ground level at the centre of the wheel triangle. -->
+  <xacro:arg name="sensor_height_offset" default="0.0"/>
+  <link name="base_link"/>
+  <link name="omni_front"/>
+  <joint name="omni_front_joint" type="fixed">
+    <parent link="base_link"/><child link="omni_front"/>
+    <origin xyz="0.3185 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="omni_left"/>
+  <joint name="omni_left_joint" type="fixed">
+    <parent link="base_link"/><child link="omni_left"/>
+    <origin xyz="-0.15925 0.275829 0" rpy="0 0 0"/>
+  </joint>
+  <link name="omni_right"/>
+  <joint name="omni_right_joint" type="fixed">
+    <parent link="base_link"/><child link="omni_right"/>
+    <origin xyz="-0.15925 -0.275829 0" rpy="0 0 0"/>
+  </joint>
+  <link name="sensor_mount"/>
+  <joint name="sensor_mount_joint" type="fixed">
+    <parent link="base_link"/><child link="sensor_mount"/>
+    <origin xyz="0 0 ${0.26 + float('$(arg sensor_height_offset)')}" rpy="0 0 0"/>
+  </joint>
+  <link name="zed2i_left_camera_frame"/>
+  <joint name="zed2i_left_camera_joint" type="fixed">
+    <parent link="sensor_mount"/><child link="zed2i_left_camera_frame"/>
+    <origin xyz="0.316 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="livox_frame"/>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="sensor_mount"/><child link="livox_frame"/>
+    <origin xyz="0.220 0 0.004" rpy="0 0.12217304764 0"/>
+  </joint>
+</robot>

@@ -9,8 +9,8 @@ namespace {
 
 // This is a dedicated MD10C sketch.  It is intentionally not a replacement
 // for Docs/firm1/firm1.ino, which controls the watercraft's four ESCs.
-constexpr uint8_t kPwmPins[] = {16, 4, 18};       // PWM1, PWM2, PWM3
-constexpr uint8_t kDirectionPins[] = {25, 26, 27};  // DIR1, DIR2, DIR3
+constexpr uint8_t kPwmPins[] = {18, 17, 16};       // J5, J4, J3
+constexpr uint8_t kDirectionPins[] = {25, 26, 27};  // J6 G, Y, R
 constexpr size_t kMotorCount = 3;
 constexpr uint32_t kPwmFrequencyHz = 20000;
 // 20 kHz is within the MD10C's specified PWM range.  At the ESP32 80 MHz
@@ -20,7 +20,9 @@ constexpr uint8_t kPwmResolutionBits = 11;
 constexpr uint32_t kCommandTimeoutMs = 250;
 constexpr uint32_t kFrameInterByteTimeoutMs = 50;
 constexpr uint32_t kFrameTotalTimeoutMs = 50;
-constexpr uint32_t kDirectionChangeDeadtimeUs = 2000;
+constexpr uint8_t kUnusedPwmPin = 4;
+constexpr uint8_t kFetPin = 14;
+constexpr uint8_t kRelayPin = 15;
 constexpr unsigned long kSerialBaudRate = 115200;
 constexpr size_t kSerialBytesPerLoop = 128;
 constexpr float kDutyLimit = 0.50F;
@@ -64,6 +66,7 @@ bool pwm_hardware_ready = false;
 bool pwm_hardware_initialization_failed = false;
 bool pwm_attached[kMotorCount] = {false, false, false};
 bool last_direction_high[kMotorCount] = {false, false, false};
+int32_t applied_pwm[kMotorCount] = {0, 0, 0};
 bool calibration_pulse_active = false;
 bool calibration_pulse_latched = false;
 unsigned long calibration_pulse_start_time_ms = 0;
@@ -80,14 +83,6 @@ float clampDuty(float duty, float limit = kDutyLimit)
     return -limit;
   }
   return duty;
-}
-
-uint32_t dutyToPwmCount(float duty, float limit)
-{
-  const float magnitude = std::fabs(duty);
-  const float limited = magnitude > limit ? limit : magnitude;
-  const uint32_t maximum = (1U << kPwmResolutionBits) - 1U;
-  return static_cast<uint32_t>(std::lround(limited * static_cast<float>(maximum)));
 }
 
 void forcePinsLowAndDetachPwm()
@@ -108,6 +103,7 @@ void forcePinsLowAndDetachPwm()
 
 void enterSafeState()
 {
+  digitalWrite(kFetPin, LOW);
   for (size_t i = 0; i < kMotorCount; ++i) {
     if (pwm_attached[i]) {
       ledcWrite(kPwmPins[i], 0);
@@ -117,6 +113,7 @@ void enterSafeState()
     }
     digitalWrite(kDirectionPins[i], LOW);
     last_direction_high[i] = false;
+    applied_pwm[i] = 0;
   }
 }
 
@@ -132,6 +129,11 @@ void discardPartialFrameAndStop()
 
 bool configurePins()
 {
+  digitalWrite(kFetPin, LOW);
+  pinMode(kFetPin, OUTPUT);
+  pinMode(kRelayPin, INPUT_PULLUP);
+  digitalWrite(kUnusedPwmPin, LOW);
+  pinMode(kUnusedPwmPin, OUTPUT);
   for (size_t i = 0; i < kMotorCount; ++i) {
     pinMode(kPwmPins[i], OUTPUT);
     digitalWrite(kPwmPins[i], LOW);
@@ -196,20 +198,29 @@ void applyDuty(const float (&duty)[kMotorCount])
 
   const float active_duty_limit = kCalibrationOutputEnabled ?
     kCalibrationDutyLimit : kDutyLimit;
+  digitalWrite(kFetPin, HIGH);
   for (size_t i = 0; i < kMotorCount; ++i) {
     const float clamped = clampDuty(duty[i], active_duty_limit);
-    const bool forward = clamped >= 0.0F;
-    const bool direction_high = forward ^ kDirectionInverted[i];
-    if (direction_high != last_direction_high[i]) {
-      // Do not reverse an energized MD10C channel in one write.  The bridge is
-      // de-energized before its DIR transition even for a valid sign change.
-      ledcWrite(kPwmPins[i], 0);
-      delayMicroseconds(kDirectionChangeDeadtimeUs);
-      last_direction_high[i] = direction_high;
+    const int32_t target = static_cast<int32_t>(clamped * ((1U << kPwmResolutionBits) - 1U));
+    const int32_t next = omni_md10c3::stepPwm(applied_pwm[i], target, kPwmResolutionBits);
+    if (next != 0 && applied_pwm[i] == 0) {
+      // Positive duty matches the tested firmware: DIR low.
+      const bool direction_high = (next < 0) ^ kDirectionInverted[i];
+      if (direction_high != last_direction_high[i]) {
+        if (!ledcWrite(kPwmPins[i], 0)) {
+          pwm_hardware_initialization_failed = true;
+          enterSafeState();
+          forcePinsLowAndDetachPwm();
+          return;
+        }
+        digitalWrite(kDirectionPins[i], direction_high ? HIGH : LOW);
+        last_direction_high[i] = direction_high;
+      }
     }
-    digitalWrite(kDirectionPins[i], direction_high ? HIGH : LOW);
-    if (!ledcWrite(kPwmPins[i], dutyToPwmCount(clamped, active_duty_limit))) {
+    applied_pwm[i] = next;
+    if (!ledcWrite(kPwmPins[i], static_cast<uint32_t>(next < 0 ? -next : next))) {
       pwm_hardware_initialization_failed = true;
+      enterSafeState();
       forcePinsLowAndDetachPwm();
       return;
     }
@@ -218,10 +229,8 @@ void applyDuty(const float (&duty)[kMotorCount])
 
 void reportStatus()
 {
-  // Maintains a one-byte reply compatible with the serial reader.  This board
-  // has no verified independent relay feedback on the MD10C profile, so bit0
-  // is always zero and must not be interpreted as a physical E-stop state.
-  Serial.write(0x00);
+  // GPIO15 is relay feedback, not an independent physical E-stop input.
+  Serial.write(digitalRead(kRelayPin) == HIGH ? 0x01 : 0x00);
 }
 
 bool processCommand(const uint8_t * raw, size_t raw_length)

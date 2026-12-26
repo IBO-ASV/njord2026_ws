@@ -1,7 +1,7 @@
 # Bench-only profile for confirming one MD10C wheel's polarity.
 #
 # It accepts a direct Int16 array scaled by duty_resolution: for example
-# [50, 0, 0] is +0.05 duty on LF.  This bypasses cmd_vel and vehicle
+# [50, 0, 0] is +0.05 duty on FRONT (J5).  This bypasses cmd_vel and vehicle
 # kinematics on purpose.  Do not use it while any wheel touches the ground.
 thruster_driver_node:
   ros__parameters:
@@ -31,9 +31,9 @@ thruster_driver_node:
         offset: [0.0, 0.0, 0.0]
 
     thrusters:
-      ids: ["LF", "REAR", "RF"]
-      links: ["omni_left_front", "omni_rear", "omni_right_front"]
-      angle_rad: [2.617994, -1.570796, 0.523599]
+      ids: ["FRONT", "LEFT", "RIGHT"]
+      links: ["omni_front", "omni_left", "omni_right"]
+      angle_rad: [1.5707963267948966, -2.6179938779914944, -0.5235987755982988]
       reverse: [false, false, false]
       max_thrust: [1.0, 1.0, 1.0]
 

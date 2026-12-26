@@ -23,9 +23,9 @@ std::vector<njord::thruster_driver::ThrusterGeometry> xConfiguration()
 std::vector<njord::thruster_driver::OmniWheelGeometry> threeWheelOmniKinematics()
 {
   return {
-    {0.150000, 0.259808, 5.0 * kPi / 6.0, 0.0635, 0.05, false},
-    {-0.300000, 0.000000, -kPi / 2.0, 0.0635, 0.05, false},
-    {0.150000, -0.259808, kPi / 6.0, 0.0635, 0.05, false}};
+    {0.3185, 0.0, kPi / 2.0, 0.0635, 0.05, false},
+    {-0.15925, 0.275829, -5.0 * kPi / 6.0, 0.0635, 0.05, false},
+    {-0.15925, -0.275829, -kPi / 6.0, 0.0635, 0.05, false}};
 }
 
 void expectTracksAxis(const std::array<double, 3> & requested)
@@ -75,19 +75,20 @@ TEST(OmniKinematics, MapsPureAndMixedBodyTwistToSignedWheelDuty)
 {
   const auto wheels = threeWheelOmniKinematics();
   const auto surge = njord::thruster_driver::bodyTwistToWheelDuty(wheels, 0.05, 0.0, 0.0);
-  EXPECT_LT(surge[0], 0.0);
-  EXPECT_NEAR(surge[1], 0.0, 1e-6);
+  EXPECT_NEAR(surge[0], 0.0, 1e-6);
+  EXPECT_LT(surge[1], 0.0);
   EXPECT_GT(surge[2], 0.0);
 
   const auto sway = njord::thruster_driver::bodyTwistToWheelDuty(wheels, 0.0, 0.05, 0.0);
   EXPECT_GT(sway[0], 0.0);
   EXPECT_LT(sway[1], 0.0);
-  EXPECT_GT(sway[2], 0.0);
+  EXPECT_LT(sway[2], 0.0);
 
   const auto yaw = njord::thruster_driver::bodyTwistToWheelDuty(wheels, 0.0, 0.0, 0.10);
   EXPECT_GT(yaw[0], 0.0);
   EXPECT_GT(yaw[1], 0.0);
   EXPECT_GT(yaw[2], 0.0);
+  for (double command : yaw) {EXPECT_NEAR(command, 0.0250787, 1e-6);}
 
   const auto mixed = njord::thruster_driver::bodyTwistToWheelDuty(wheels, 0.05, -0.02, 0.10);
   EXPECT_NE(mixed[0], surge[0]);

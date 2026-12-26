@@ -8,6 +8,20 @@
 namespace omni_md10c3
 {
 
+// Limit actual signed PWM counts to at most 0.2 of full scale per frame.
+// A reversal first reaches zero and waits for the next command frame.
+inline int32_t stepPwm(int32_t current, int32_t target, uint8_t resolution_bits)
+{
+  if ((current > 0 && target < 0) || (current < 0 && target > 0)) {
+    target = 0;
+  }
+  const int32_t step = ((1U << resolution_bits) - 1U) / 5U;
+  int32_t delta = target - current;
+  if (delta > step) delta = step;
+  if (delta < -step) delta = -step;
+  return current + delta;
+}
+
 inline bool elapsedAtLeast(uint32_t now, uint32_t then, uint32_t interval)
 {
   // Unsigned subtraction preserves the intended elapsed duration across the
