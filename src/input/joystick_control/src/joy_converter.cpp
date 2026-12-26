@@ -1,6 +1,7 @@
 #include "joystick_control/joy_converter.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <chrono>
 #include <functional>
 #include <string>
@@ -86,13 +87,20 @@ void JoyConverter::joy_cb(const sensor_msgs::msg::Joy::SharedPtr msg)
   } else if (output.auto_mode && !previous_auto_button_) {
     manual_mode_ = false;
   }
+  const auto pool = std::getenv("NJORD_POOL_TEST");
+  // In pool mode idle joystick frames must not undo a GUI mode change.
+  const bool pool_mode = pool && std::string(pool) == "1";
+  const bool request_auto = output.auto_mode && !previous_auto_button_;
   previous_manual_button_ = output.manual_mode;
   previous_auto_button_ = output.auto_mode;
 
   pub_cmd_vel_->publish(output.cmd_vel);
   pub_soft_emg_->publish(std_msgs::msg::Bool().set__data(output.emergency));
-  pub_operating_mode_->publish(
-    std_msgs::msg::String().set__data(manual_mode_ ? "manual" : "auto"));
+  if (!pool_mode || output.manual_mode || request_auto) {
+    const bool manual = pool_mode ? output.manual_mode : manual_mode_;
+    pub_operating_mode_->publish(
+      std_msgs::msg::String().set__data(manual ? "manual" : "auto"));
+  }
   pub_green_->publish(std_msgs::msg::Bool().set__data(output.green));
   pub_yellow_->publish(std_msgs::msg::Bool().set__data(output.yellow));
   pub_red_->publish(std_msgs::msg::Bool().set__data(output.red));

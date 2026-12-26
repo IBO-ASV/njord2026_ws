@@ -1,5 +1,5 @@
 const STATES = ['IDLE','VALIDATING','CONFIGURING','WAITING FOR INPUT','WAITING FOR AUTO','RUNNING','PAUSED','CANCELING','SUCCEEDED','FAILED','REJECTED'];
-const SOURCES = ['停止（ZERO）','手動操縦','自律航行','SBUS'];
+const SOURCES = ['停止（ZERO）','手動操縦','自律航行','SBUS','システム同定'];
 const HEALTH = ['UNKNOWN','OK','DEGRADED','ERROR','STALE','DISABLED'];
 const PATTERNS = ['消灯','点灯','点滅'];
 function lampColors(value) {

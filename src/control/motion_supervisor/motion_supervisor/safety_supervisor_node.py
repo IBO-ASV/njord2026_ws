@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import os
+import time
 import rclpy
+from geometry_msgs.msg import TwistStamped
+from .pool_step import fresh_step
 from ament_index_python.packages import get_package_share_directory
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -44,10 +48,14 @@ class SafetySupervisor(Node):
         self._task_ready = False
         self._task_requirements_ready = False
         self._active_policy = ""
+        self._health_at = float("-inf")
         self._health_states: dict[str, int] = {}
         self._health_summary_critical = False
         self._manual_received_ns: int | None = None
         self._nav_received_ns: int | None = None
+        self._step = None
+        if os.getenv("NJORD_POOL_TEST") == "1":
+            self.create_subscription(TwistStamped, "/pool/step", self._on_step, 1)
         self._tuning_active = False
         self._tuning_received_ns: int | None = None
         self._sbus_received_ns: int | None = None
@@ -100,6 +108,9 @@ class SafetySupervisor(Node):
     def _on_tune_command(self, _message) -> None:
         self._tuning_received_ns = self.get_clock().now().nanoseconds
 
+    def _on_step(self, message):
+        self._step = message
+
     def _on_tuning_active(self, message: Bool) -> None:
         self._tuning_active = bool(message.data)
 
@@ -107,6 +118,7 @@ class SafetySupervisor(Node):
         self._sbus_received_ns = self.get_clock().now().nanoseconds
 
     def _on_health_state(self, message: HealthState) -> None:
+        self._health_at = time.monotonic()
         self._health_states = {signal.name: signal.state for signal in message.signals}
         self._health_summary_critical = message.summary_state == HealthState.ERROR
 
@@ -157,6 +169,20 @@ class SafetySupervisor(Node):
         manual_fresh = self._fresh(self._manual_received_ns, self._policy.nav_command_timeout_sec)
         sbus_fresh = self._fresh(self._sbus_received_ns, self._policy.nav_command_timeout_sec)
         auto_permitted, reasons = self._decision()
+        step = fresh_step(self._step, self.get_clock().now().nanoseconds)
+        if step:
+            if self._active_policy or self._task_ready or self._tuning_active or self._fresh(
+                    self._nav_received_ns, self._policy.nav_command_timeout_sec):
+                auto_permitted = False
+                reasons = ((ControlState.INHIBIT_TASK_NOT_READY, "other command source active"),)
+            elif time.monotonic() - self._health_at > 2:
+                auto_permitted = False
+                reasons = ((ControlState.INHIBIT_LOCALIZATION_HEARTBEAT, "stale health"),)
+            else:
+                requirements = dict(self._policy.common, require_localization_heartbeat=True, require_ground_station=True,
+                                    require_no_critical_health_fault=True)
+                auto_permitted, reasons = self._evaluate_requirements(requirements)
+            nav_fresh = True
         state = ControlState()
         state.stamp = self.get_clock().now().to_msg()
         state.requested_mode = self._requested_mode
@@ -176,7 +202,8 @@ class SafetySupervisor(Node):
             sbus_command_fresh=sbus_fresh,
         )
         state.state = int(control_state)
-        state.effective_source = int(effective_source)
+        # Dedicated source prevents Nav2 fallback while the step owns AUTO.
+        state.effective_source = 4 if step and effective_source == ControlState.SOURCE_AUTO else int(effective_source)
         self._state_pub.publish(state)
         try:
             requirements = self._policy.requirements_for(self._active_policy)

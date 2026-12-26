@@ -1,0 +1,1 @@
+{"name":"pool-console","displayName":"NJORD Pool Console","publisher":"KeioRoboticsAssociation","version":"0.1.0","description":"Pool survey, launch settings, identification and waypoint trials","license":"Apache-2.0","main":"./panel.js"}

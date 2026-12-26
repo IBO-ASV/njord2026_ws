@@ -63,6 +63,10 @@ def _load_inventory(role, inventory_name=None):
         enabled = signal.get("enabled", True)
         if not isinstance(enabled, bool):
             raise RuntimeError(f"Signal {name!r} enabled must be boolean")
+        if role == "agx" and name == "local_odometry" and os.getenv("NJORD_POOL_TEST") == "1":
+            # Pool GLIM publishes one odometry sample per 10 Hz MID-360 scan.
+            enabled = True
+            expected, minimum = 10.0, 8.0
         if enabled:
             validated.append((name, topic, topic_type, timeout, expected, minimum))
     aggregates = config.get("aggregates", {})

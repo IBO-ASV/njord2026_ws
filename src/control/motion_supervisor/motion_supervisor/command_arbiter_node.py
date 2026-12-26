@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import time
 import rclpy
+from geometry_msgs.msg import TwistStamped
+from .pool_step import fresh_step
 from geometry_msgs.msg import Twist
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -35,6 +39,9 @@ class CommandArbiter(Node):
         self._manual_command = Twist()
         self._nav_command = Twist()
         self._tuning_command = Twist()
+        self._step = None
+        if os.getenv("NJORD_POOL_TEST") == "1":
+            self.create_subscription(TwistStamped, "/pool/step", self._on_step, 1)
         self._tuning_active = False
         self._sbus_command = Twist()
         self._manual_received_ns: int | None = None
@@ -53,6 +60,7 @@ class CommandArbiter(Node):
         self.create_timer(self._publish_period_sec, self._publish_command)
 
     def _on_state(self, message: ControlState) -> None:
+        self._state_at = time.monotonic()
         self._state = message
         self._control_status_pub.publish(String(data=compatibility_control_status(
             emergency_stop=message.emergency_stop,
@@ -71,6 +79,9 @@ class CommandArbiter(Node):
         self._tuning_command = message
         self._tuning_received_ns = self.get_clock().now().nanoseconds
 
+    def _on_step(self, message):
+        self._step = message
+
     def _on_tuning_active(self, message: Bool) -> None:
         self._tuning_active = bool(message.data)
 
@@ -87,6 +98,16 @@ class CommandArbiter(Node):
     def _publish_command(self) -> None:
         if self._state is None:
             self._command_pub.publish(Twist())
+            return
+        if self._state.effective_source == 4:
+            allowed = (
+                self._state.auto_permitted and not self._state.emergency_stop
+                and self._state.requested_mode == ControlState.MODE_AUTO
+                and not self._tuning_active and not self._state.sbus_command_fresh
+                and time.monotonic() - self._state_at < 0.2
+                and fresh_step(self._step, self.get_clock().now().nanoseconds)
+            )
+            self._command_pub.publish(self._step.twist if allowed else Twist())
             return
         source = select_source(
             emergency_stop=self._state.emergency_stop,
