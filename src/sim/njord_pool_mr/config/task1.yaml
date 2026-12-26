@@ -1,0 +1,6 @@
+objects:
+  - {type: red, xy: [6, 8]}
+  - {type: green, xy: [6, 4]}
+  - {type: north, xy: [12, 6]}
+  - {type: red, xy: [19, 8]}
+  - {type: green, xy: [19, 4]}

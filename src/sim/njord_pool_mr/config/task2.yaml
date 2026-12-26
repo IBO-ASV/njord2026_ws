@@ -1,0 +1,2 @@
+objects:
+  - {type: vessel, xy: [12, 1.5], end: [12, 11], speed: 0.5, size: [1.6, 0.8]}

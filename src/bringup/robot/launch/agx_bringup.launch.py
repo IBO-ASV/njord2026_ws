@@ -20,6 +20,7 @@ def generate_launch_description():
     um982 = '/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0'
     camera = '/dev/v4l/by-id/usb-Technologies__Inc._ZED_2i_OV0001-video-index0'
     defaults = {
+        'pool_mr': 'false',
         'enable_foxglove_bridge': 'true', 'foxglove_address': '0.0.0.0', 'foxglove_port': '8767',
         'task': 'task1', 'enable_glim': 'true', 'enable_task_perception': 'true',
         'use_sim_time': 'false', 'glim_acc_scale': '1.0',

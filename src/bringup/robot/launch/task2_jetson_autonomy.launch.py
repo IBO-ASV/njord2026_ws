@@ -25,6 +25,8 @@ def _task2_parameters(context):
     data=yaml.safe_load((Path(get_package_share_directory('task2_perception'))/'config/task2_params.yaml').read_text())
     get=lambda key: LaunchConfiguration(key).perform(context)
     odom='/task2/odometry/local' if get('ego_odom_source')=='glim' else get('own_odom_topic')
+    if LaunchConfiguration('pool_mr', default='false').perform(context).lower() == 'true':
+        data['task2_cloud_filter']['ros__parameters']['input_topic'] = '/mr/merged_points'
     world=get('perception_world_frame')
     data['opponent_selector']['ros__parameters'].update(ego_odom_topic=odom,map_frame=world,motion_filter_mode='straight_line',corridor_enabled=get('corridor_enabled').lower()=='true')
     data['task2_waypoint_map_frame_relay']['ros__parameters']['target_frame']=world

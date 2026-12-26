@@ -374,6 +374,7 @@ def generate_launch_description():
         name="cardinal_wall_publisher",
         output="screen",
         parameters=[{
+            "pool_mr": LaunchConfiguration("pool_mr", default="false"),
             "detection_topic": "/buoy_detections_3d",
             "output_topic": "/virtual_obstacles",
             "map_frame": "odom",

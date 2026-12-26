@@ -69,10 +69,24 @@ def _launch_nav2(context, pkg_robot):
         replanning_frequency,
     )
 
+    pool_sources = {}
+    if (os.path.basename(params_file) == 'nav2_params_task3_jazzy.yaml'
+            and LaunchConfiguration('pool_mr', default='false').perform(context).lower() == 'true'):
+        # Only add a source to the two obstacle layers. Leave collision_monitor untouched.
+        for name in ('local_costmap', 'global_costmap'):
+            key = f'{name}.{name}.ros__parameters.obstacle_layer.'
+            pool_sources[key + 'observation_sources'] = 'pointcloud virtual_wall pool_objects'
+            for field, value in {
+                'topic': '/mr/points', 'data_type': 'PointCloud2', 'sensor_frame': 'base_link',
+                'marking': 'true', 'clearing': 'false', 'obstacle_max_range': '18.0',
+            }.items():
+                pool_sources[key + 'pool_objects.' + field] = value
+
     configured_params = RewrittenYaml(
         source_file=params_file,
         root_key=None,
         param_rewrites={
+            **pool_sources,
             'bt_navigator.ros__parameters.default_nav_to_pose_bt_xml':
                 configured_nav_to_pose_bt_xml,
             'bt_navigator.ros__parameters.default_nav_through_poses_bt_xml':
@@ -163,6 +177,7 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+        DeclareLaunchArgument("pool_mr", default_value="false"),
         profile_arg,
         params_file_arg,
         nav_to_pose_bt_xml_arg,

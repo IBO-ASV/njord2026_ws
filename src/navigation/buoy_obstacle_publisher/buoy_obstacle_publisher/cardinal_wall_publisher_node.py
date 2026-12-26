@@ -154,6 +154,9 @@ class CardinalWallPublisher(Node):
         self.marker_pub = self.create_publisher(MarkerArray, self.get_parameter('marker_topic').value, 10)
         self.create_subscription(
             BuoyDetectionArray, self.get_parameter('detection_topic').value, self._on_detections, 10)
+        if self.declare_parameter('pool_mr', False).value:
+            self.create_subscription(
+                BuoyDetectionArray, '/mr/buoy_detections_3d', self._on_detections, 10)
         retirement_topic = self.get_parameter('retirement_frontier_topic').value
         if retirement_topic:
             self.create_subscription(PointStamped, retirement_topic, self._on_retirement_frontier, 10)

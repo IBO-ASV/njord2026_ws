@@ -85,6 +85,7 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+        DeclareLaunchArgument('pool_mr', default_value='false'),
         LogInfo(msg=(
             'DEPRECATED: task3.launch.py owns a legacy comparison graph. '
             'Use minipc_bringup.launch.py followed by /mission/run_task for operation.'

@@ -1,0 +1,7 @@
+goal: [20, 6, 0]
+objects:
+  - {type: red, xy: [8, 8]}
+  - {type: green, xy: [8, 4]}
+  - {type: red, xy: [15, 8]}
+  - {type: green, xy: [15, 4]}
+  - {type: dock, xy: [22, 6], size: [1, 5]}

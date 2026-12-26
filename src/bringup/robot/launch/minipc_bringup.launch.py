@@ -690,6 +690,9 @@ def generate_launch_description():
                 "back_cam_jpeg_ground_video_fps", default_value="2.0"
             ),
             DeclareLaunchArgument(
+                "pool_mr", default_value="false"
+            ),
+            DeclareLaunchArgument(
                 "enable_nav2",
                 default_value="false",
                 description="Compatibility preload request; normal bringup starts with no Nav2 runtime.",
