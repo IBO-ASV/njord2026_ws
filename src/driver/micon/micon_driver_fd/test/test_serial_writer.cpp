@@ -129,7 +129,8 @@ void expect_omni_md10c3_frame(
     EXPECT_FLOAT_EQ(
       read_float32_le(raw.data() + micon_driver_fd::kHeaderSize + i * sizeof(float)), duty[i]);
   }
-  EXPECT_EQ(raw[micon_driver_fd::kHeaderSize + duty.size() * sizeof(float)], expected_flags);
+  EXPECT_FLOAT_EQ(read_float32_le(raw.data() + micon_driver_fd::kHeaderSize + 3U * sizeof(float)), 0.0F);
+  EXPECT_EQ(raw[micon_driver_fd::kHeaderSize + 4U * sizeof(float)], expected_flags);
 }
 
 bool matches_omni_md10c3_frame(
@@ -145,7 +146,7 @@ bool matches_omni_md10c3_frame(
     raw[0] != micon_driver_fd::kProtocolVersion ||
     raw[1] != micon_driver_fd::kOmniMd10c3CommandType ||
     raw[4] != micon_driver_fd::kOmniMd10c3PayloadSize ||
-    raw[micon_driver_fd::kHeaderSize + duty.size() * sizeof(float)] != expected_flags)
+    raw[micon_driver_fd::kHeaderSize + 4U * sizeof(float)] != expected_flags)
   {
     return false;
   }
@@ -243,7 +244,8 @@ TEST(SerialPacket, EncodesThreeWheelMd10cDutyAndFlags)
     EXPECT_FLOAT_EQ(
       read_float32_le(raw.data() + micon_driver_fd::kHeaderSize + i * sizeof(float)), duty[i]);
   }
-  EXPECT_EQ(raw[micon_driver_fd::kHeaderSize + duty.size() * sizeof(float)], 0x08);
+  EXPECT_FLOAT_EQ(read_float32_le(raw.data() + micon_driver_fd::kHeaderSize + 3U * sizeof(float)), 0.0F);
+  EXPECT_EQ(raw[micon_driver_fd::kHeaderSize + 4U * sizeof(float)], 0x08);
   EXPECT_EQ(
     read_uint16_le(raw.data() + raw.size() - micon_driver_fd::kCrcSize),
     crc16_ccitt_false(raw.data(), raw.size() - micon_driver_fd::kCrcSize));
@@ -528,4 +530,41 @@ TEST(SerialWriterIntegration, WritesRosInputsToPseudoTerminal)
   writer.reset();
   publisher_node.reset();
   rclcpp::shutdown();
+}
+
+TEST(SerialWriterMd10c3, DecodesAppliedDutyAndRejectsCorruptTelemetry)
+{
+  // Start from a correctly framed four-float command, convert to telemetry,
+  // recalculate the CRC and encode it again independently.
+  auto packet = micon_driver_fd::encode_packet({0.1F, -0.2F, 0.3F, 0.0F}, {}, 42);
+  auto raw = cobs_decode(packet.data(), packet.size() - 1U);
+  raw[1] = micon_driver_fd::kOmniMd10c3TelemetryType;
+  raw[micon_driver_fd::kHeaderSize + 4U * sizeof(float)] = 1;
+  const auto crc = crc16_ccitt_false(raw.data(), raw.size() - 2);
+  raw[raw.size() - 2] = static_cast<uint8_t>(crc);
+  raw[raw.size() - 1] = static_cast<uint8_t>(crc >> 8U);
+  std::vector<uint8_t> encoded(1, 0);
+  size_t code_index = 0;
+  uint8_t code = 1;
+  for (auto byte : raw) {
+    if (byte == 0) {
+      encoded[code_index] = code;
+      code_index = encoded.size();
+      encoded.push_back(0);
+      code = 1;
+    } else {
+      encoded.push_back(byte);
+      ++code;
+    }
+  }
+  encoded[code_index] = code;
+  std::array<float, 3> duty{};
+  bool relay = false;
+  ASSERT_TRUE(micon_driver_fd::decode_md10c3_telemetry(encoded, duty, relay));
+  EXPECT_FLOAT_EQ(duty[0], 0.1F);
+  EXPECT_FLOAT_EQ(duty[1], -0.2F);
+  EXPECT_FLOAT_EQ(duty[2], 0.3F);
+  EXPECT_TRUE(relay);
+  encoded.back() ^= 1U;
+  EXPECT_FALSE(micon_driver_fd::decode_md10c3_telemetry(encoded, duty, relay));
 }

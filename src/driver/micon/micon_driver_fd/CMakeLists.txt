@@ -68,6 +68,13 @@ if(BUILD_TESTING)
   target_link_libraries(test_serial_writer serial_writer_lib bms_serial_reader_lib util)
   ament_target_dependencies(test_serial_writer rclcpp geometry_msgs std_msgs)
 
+  ament_add_gtest(test_omni_firmware_protocol test/test_omni_firmware_protocol.cpp)
+  target_include_directories(test_omni_firmware_protocol PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/arduino_mock
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../Docs/firmware/omni_md10c3)
+  target_link_libraries(test_omni_firmware_protocol serial_writer_lib util)
+  ament_target_dependencies(test_omni_firmware_protocol rclcpp geometry_msgs std_msgs)
+
   ament_add_gtest(test_omni_firmware_safety test/test_omni_firmware_safety.cpp)
   target_include_directories(test_omni_firmware_safety PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../Docs/firmware/omni_md10c3)

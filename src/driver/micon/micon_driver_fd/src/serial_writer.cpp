@@ -134,8 +134,43 @@ Packet encode_md10c3_packet(
   const Flags & flags,
   uint16_t sequence)
 {
+  const std::array<float, 4> wire_duty{{duty[0], duty[1], duty[2], 0.0F}};
   return encode_command_packet(
-    kOmniMd10c3CommandType, duty.data(), duty.size(), flags, sequence);
+    kOmniMd10c3CommandType, wire_duty.data(), wire_duty.size(), flags, sequence);
+}
+
+bool decode_md10c3_telemetry(
+  const Packet & encoded, std::array<float, 3> & duty, bool & relay_active)
+{
+  Packet raw;
+  size_t index = 0;
+  while (index < encoded.size()) {
+    const uint8_t code = encoded[index++];
+    if (code == 0 || index + code - 1U > encoded.size()) return false;
+    for (size_t j = 1; j < code; ++j) raw.push_back(encoded[index++]);
+    if (code != 0xff && index < encoded.size()) raw.push_back(0);
+    if (raw.size() > kOmniMd10c3RawFrameSize) return false;
+  }
+  if (raw.size() != kOmniMd10c3RawFrameSize || raw[0] != kProtocolVersion ||
+    raw[1] != kOmniMd10c3TelemetryType || raw[4] != kOmniMd10c3PayloadSize) return false;
+  const size_t crc_offset = raw.size() - kCrcSize;
+  const uint16_t received = static_cast<uint16_t>(raw[crc_offset]) |
+    static_cast<uint16_t>(raw[crc_offset + 1]) << 8U;
+  if (received != crc16_ccitt_false(raw.data(), crc_offset)) return false;
+  std::array<float, 4> values{};
+  for (size_t i = 0; i < values.size(); ++i) {
+    uint32_t bits = 0;
+    for (size_t j = 0; j < 4; ++j) {
+      bits |= static_cast<uint32_t>(raw[kHeaderSize + i * 4 + j]) << (8U * j);
+    }
+    std::memcpy(&values[i], &bits, sizeof(bits));
+    if (!std::isfinite(values[i]) || std::abs(values[i]) > 0.5F) return false;
+  }
+  const uint8_t flags = raw[kHeaderSize + 4 * sizeof(float)];
+  if (values[3] != 0.0F || flags > 1) return false;
+  std::copy_n(values.begin(), duty.size(), duty.begin());
+  relay_active = flags == 1;
+  return true;
 }
 
 SerialWriter::SerialWriter(const rclcpp::NodeOptions & options)
@@ -199,6 +234,7 @@ SerialWriter::SerialWriter(const rclcpp::NodeOptions & options)
       "/cmd_vel_sbus", 10,
       std::bind(&SerialWriter::sbus_command_cb, this, std::placeholders::_1));
   }
+  pub_applied_duty_ = create_publisher<std_msgs::msg::Float32MultiArray>("/micon/applied_duty", 10);
   pub_relay_active_ = create_publisher<std_msgs::msg::Bool>("/micon/relay_active", 10);
   pub_safety_emergency_ = create_publisher<std_msgs::msg::UInt8>(
     "/safety/emergency_stop", rclcpp::QoS(1).transient_local());
@@ -374,9 +410,36 @@ void SerialWriter::read_relay_state()
   }
   for (ssize_t index = 0; index < count; ++index) {
     const auto byte = static_cast<uint8_t>(buffer[index]);
-    if (byte == 0x00U || byte == 0x01U) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      relay_active_ = byte == 0x01U;
+    if (command_profile_ == CommandProfile::ESC4_FORCE) {
+      if (byte == 0x00U || byte == 0x01U) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        relay_active_ = byte == 0x01U;
+      }
+      continue;
+    }
+    if (byte == 0U) {
+      if (!telemetry_discarding_ && !telemetry_frame_.empty()) {
+        std::array<float, 3> duty{};
+        bool relay = false;
+        if (decode_md10c3_telemetry(telemetry_frame_, duty, relay)) {
+          {
+            std::lock_guard<std::mutex> lock(mutex_);
+            relay_active_ = relay;
+          }
+          std_msgs::msg::Float32MultiArray message;
+          message.data.assign(duty.begin(), duty.end());
+          pub_applied_duty_->publish(message);
+        }
+      }
+      telemetry_frame_.clear();
+      telemetry_discarding_ = false;
+    } else if (!telemetry_discarding_) {
+      if (telemetry_frame_.size() >= kMaxEncodedFrameSize) {
+        telemetry_frame_.clear();
+        telemetry_discarding_ = true;
+      } else {
+        telemetry_frame_.push_back(byte);
+      }
     }
   }
 }

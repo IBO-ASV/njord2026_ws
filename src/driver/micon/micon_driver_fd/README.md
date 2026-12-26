@@ -13,6 +13,7 @@ be added alongside it without changing the manual-control package.
   finite force values in N for the marine profile, or exactly three finite
   signed duty ratios for the MD10C profile
 - subscribes `/soft_emg`, `/red`, `/yellow`, `/green` (`std_msgs/msg/Bool`)
+- publishes `/micon/applied_duty` (three signed float32 values from validated MD10C telemetry; actual PWM counts, not electrical measurements)
 - publishes `/micon/relay_active` (`std_msgs/msg/Bool`) from the firmware's relay-state byte
   and `/safety/emergency_stop` (`std_msgs/msg/UInt8`): `RUNNING=0`, `SOFT_EMG=1`,
   `HARD_EMG=2`
@@ -26,8 +27,8 @@ be added alongside it without changing the manual-control package.
 The default `command_profile:=esc4_force` is the existing watercraft protocol:
 four force values in N, message type `0x01`.  Do not use it for the three-wheel
 MD10C base.  `config/omni_md10c3.yaml` opts into the independent
-`command_profile:=md10c3_duty` protocol (message type `0x02`, exactly three
-signed duty ratios).  That profile clamps every host command to
+`command_profile:=md10c3_duty` protocol (message type `0x02`). It sends
+four float32 duty slots: the three ROS inputs followed by a zero fourth slot.  That profile clamps every host command to
 `abs(duty) <= md10c_duty_limit` (hard upper bound 0.50), rejects a wrong-sized
 or non-finite input as an emergency stop, and requires a positive finite
 `command_timeout_sec` (default 0.25 s even if its YAML is omitted).  Invalid
@@ -36,7 +37,7 @@ clamped.  The legacy marine profile retains its default disabled timeout.
 It remains compatible with the watercraft firmware because the type `0x01`
 wire format is unchanged.
 
-The serial boundary no longer pads or truncates a command: `esc4_force`
+The ROS subscription validates array lengths: `esc4_force`
 requires exactly four finite inputs and `md10c3_duty` exactly three.  The
 workspace's normal marine producer is `thruster_driver` with four configured
 thruster IDs; the three-wheel launch selects the separate three-element profile.

@@ -36,13 +36,14 @@ enum class EmergencyStopState : uint8_t
 constexpr uint8_t kProtocolVersion = 0x01;
 constexpr uint8_t kThrusterCommandType = 0x01;
 constexpr uint8_t kOmniMd10c3CommandType = 0x02;
+constexpr uint8_t kOmniMd10c3TelemetryType = 0x82;
 constexpr size_t kHeaderSize = 5;
 constexpr size_t kCrcSize = 2;
 constexpr size_t kPayloadSize = 4 * sizeof(float) + 1;
 constexpr size_t kRawFrameSize = kHeaderSize + kPayloadSize + kCrcSize;
 constexpr size_t kMaxEncodedFrameSize = kRawFrameSize + 1;
 constexpr size_t kPacketSize = kMaxEncodedFrameSize + 1;
-constexpr size_t kOmniMd10c3PayloadSize = 3 * sizeof(float) + 1;
+constexpr size_t kOmniMd10c3PayloadSize = 4 * sizeof(float) + 1;
 constexpr size_t kOmniMd10c3RawFrameSize =
   kHeaderSize + kOmniMd10c3PayloadSize + kCrcSize;
 using Packet = std::vector<uint8_t>;
@@ -55,6 +56,9 @@ Packet encode_md10c3_packet(
   const std::array<float, 3> & duty,
   const Flags & flags,
   uint16_t sequence = 0);
+
+bool decode_md10c3_telemetry(
+  const Packet & encoded, std::array<float, 3> & duty, bool & relay_active);
 
 class SerialWriter : public rclcpp::Node
 {
@@ -74,6 +78,8 @@ private:
   void timer_cb();
   void update_ground_station_watchdog();
   void read_relay_state();
+  Packet telemetry_frame_;
+  bool telemetry_discarding_{false};
   void publish_safety_state();
   int open_serial(const std::string & device, int baud);
 
@@ -112,6 +118,7 @@ private:
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr sub_green_;
   rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr sub_ground_station_heartbeat_;
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr sub_sbus_command_;
+  rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr pub_applied_duty_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr pub_relay_active_;
   rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr pub_safety_emergency_;
   rclcpp::TimerBase::SharedPtr timer_;

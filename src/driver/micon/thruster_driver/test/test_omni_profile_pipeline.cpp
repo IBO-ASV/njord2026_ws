@@ -100,7 +100,7 @@ bool decodeMd10c3Frame(const micon_driver_fd::Packet & encoded, Md10c3Frame * fr
     frame->duty[i] = readFloat32Le(
       raw.data() + micon_driver_fd::kHeaderSize + i * sizeof(float));
   }
-  frame->flags = raw[micon_driver_fd::kHeaderSize + frame->duty.size() * sizeof(float)];
+  frame->flags = raw[micon_driver_fd::kHeaderSize + 4U * sizeof(float)];
   return true;
 }
 

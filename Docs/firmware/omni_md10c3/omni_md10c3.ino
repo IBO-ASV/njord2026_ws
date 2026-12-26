@@ -46,8 +46,9 @@ static_assert(!(kMotorOutputEnabled && kCalibrationOutputEnabled),
 // mapping from an MD10C terminal label or the motor wire colours.
 constexpr bool kDirectionInverted[] = {false, false, false};
 
-// float32[3] signed duty ratios + control flags.
-constexpr size_t kPayloadSize = kMotorCount * sizeof(float) + sizeof(uint8_t);
+// float32[4] signed duty ratios + control flags; channel four is unused.
+constexpr size_t kWireChannelCount = 4;
+constexpr size_t kPayloadSize = kWireChannelCount * sizeof(float) + sizeof(uint8_t);
 constexpr size_t kRawFrameSize =
   serial_protocol::kHeaderSize + kPayloadSize + serial_protocol::kCrcSize;
 static_assert(sizeof(float) == 4, "Protocol requires 32-bit float");
@@ -227,10 +228,51 @@ void applyDuty(const float (&duty)[kMotorCount])
   }
 }
 
-void reportStatus()
+// Reply: COBS(version, type 0x82, echoed sequence, length, four applied
+// signed duties, relay bit, CRC) + delimiter.  This reports PWM counts,
+// not motor current, wheel speed, or a measurement of the output waveform.
+void reportStatus(const uint8_t * command)
 {
-  // GPIO15 is relay feedback, not an independent physical E-stop input.
-  Serial.write(digitalRead(kRelayPin) == HIGH ? 0x01 : 0x00);
+  uint8_t raw[serial_protocol::kHeaderSize + kPayloadSize + serial_protocol::kCrcSize] = {};
+  raw[0] = serial_protocol::kVersion;
+  raw[1] = 0x82;
+  raw[2] = command[2];
+  raw[3] = command[3];
+  raw[4] = kPayloadSize;
+  for (size_t i = 0; i < kMotorCount; ++i) {
+    const float duty = static_cast<float>(applied_pwm[i]) /
+      static_cast<float>((1U << kPwmResolutionBits) - 1U);
+    uint32_t bits = 0;
+    std::memcpy(&bits, &duty, sizeof(bits));
+    for (size_t j = 0; j < sizeof(bits); ++j) {
+      raw[serial_protocol::kHeaderSize + i * sizeof(float) + j] =
+        static_cast<uint8_t>(bits >> (8U * j));
+    }
+  }
+  raw[serial_protocol::kHeaderSize + kWireChannelCount * sizeof(float)] =
+    digitalRead(kRelayPin) == HIGH ? 0x01 : 0x00;
+  const size_t crc_offset = sizeof(raw) - serial_protocol::kCrcSize;
+  const uint16_t crc = serial_protocol::crc16CcittFalse(raw, crc_offset);
+  raw[crc_offset] = static_cast<uint8_t>(crc);
+  raw[crc_offset + 1] = static_cast<uint8_t>(crc >> 8U);
+
+  uint8_t encoded[sizeof(raw) + 2] = {};
+  size_t code_index = 0;
+  size_t write_index = 1;
+  uint8_t code = 1;
+  for (size_t i = 0; i < sizeof(raw); ++i) {
+    if (raw[i] == 0) {
+      encoded[code_index] = code;
+      code_index = write_index++;
+      code = 1;
+    } else {
+      encoded[write_index++] = raw[i];
+      ++code;
+    }
+  }
+  encoded[code_index] = code;
+  encoded[write_index++] = 0;
+  Serial.write(encoded, write_index);
 }
 
 bool processCommand(const uint8_t * raw, size_t raw_length)
@@ -261,7 +303,11 @@ bool processCommand(const uint8_t * raw, size_t raw_length)
     // faulty or older host sends a larger finite value.
     duty[i] = clampDuty(duty[i]);
   }
-  const uint8_t flags = payload[kMotorCount * sizeof(float)];
+  // The unused channel must still be a finite value.
+  if (!std::isfinite(serial_protocol::readFloat32Le(payload + kMotorCount * sizeof(float)))) {
+    return false;
+  }
+  const uint8_t flags = payload[kWireChannelCount * sizeof(float)];
 
   has_valid_command = true;
   last_valid_command_time_ms = millis();
@@ -273,7 +319,7 @@ bool processCommand(const uint8_t * raw, size_t raw_length)
   } else {
     applyDuty(duty);
   }
-  reportStatus();
+  reportStatus(raw);
   return true;
 }
 
