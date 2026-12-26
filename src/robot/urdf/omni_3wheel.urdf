@@ -23,22 +23,34 @@
     <child link="omni_right"/>
     <origin rpy="0 0 0" xyz="-0.15925 -0.275829 0"/>
   </joint>
-  <link name="sensor_mount"/>
-  <joint name="sensor_mount_joint" type="fixed">
+  <link name="zikoiti_base"/>
+  <joint name="zikoiti_base_joint" type="fixed">
     <parent link="base_link"/>
-    <child link="sensor_mount"/>
+    <child link="zikoiti_base"/>
     <origin rpy="0 0 0" xyz="0 0 0.26"/>
   </joint>
   <link name="zed2i_left_camera_frame"/>
   <joint name="zed2i_left_camera_joint" type="fixed">
-    <parent link="sensor_mount"/>
+    <parent link="zikoiti_base"/>
     <child link="zed2i_left_camera_frame"/>
     <origin rpy="0 0 0" xyz="0.316 0 0"/>
   </joint>
   <link name="livox_frame"/>
   <joint name="lidar_joint" type="fixed">
-    <parent link="sensor_mount"/>
+    <parent link="zikoiti_base"/>
     <child link="livox_frame"/>
     <origin rpy="0 0.12217304764 0" xyz="0.220 0 0.004"/>
+  </joint>
+  <link name="gnss_link"/>
+  <joint name="gnss_joint" type="fixed">
+    <parent link="zikoiti_base"/>
+    <child link="gnss_link"/>
+    <origin rpy="0 0 0" xyz="0 0 0"/>
+  </joint>
+  <link name="gnss_sub_link"/>
+  <joint name="gnss_sub_joint" type="fixed">
+    <parent link="zikoiti_base"/>
+    <child link="gnss_sub_link"/>
+    <origin rpy="0 0 0" xyz="0 0 0"/>
   </joint>
 </robot>
