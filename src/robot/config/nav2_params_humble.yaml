@@ -9,6 +9,7 @@ bt_navigator:
     global_frame: odom
     robot_base_frame: base_link
     odom_topic: /odometry/filtered/local
+    transform_tolerance: 0.5
     bt_loop_duration: 10
     default_server_timeout: 20
     # robot/launch/nav2.launch.py rewrites these to installed package paths.
