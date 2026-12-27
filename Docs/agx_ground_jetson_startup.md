@@ -26,6 +26,10 @@ Ground chooses the interface from its route to `10.42.0.233`. Set
 `--rmw fastdds` immediately after the role on both hosts to select Fast DDS.
 The helper defaults to sending joystick and heartbeat over DDS.
 
+The vessel starts Foxglove Bridge at `ws://10.42.0.233:8765`. Pass
+`foxglove_address:=<bind-address>` or `foxglove_port:=<port>` to the vessel
+command to change the listener. Pass `enable_foxglove_bridge:=false` to disable it.
+
 ## October 13 startup record
 
 The historical check used Zenoh over Tailscale and a separate critical link.
