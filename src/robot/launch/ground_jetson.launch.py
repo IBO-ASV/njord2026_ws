@@ -18,6 +18,7 @@ def generate_launch_description():
         GroupAction(scoped=True,actions=[IncludeLaunchDescription(
             PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('robot'),'launch','ground_pc.launch.py'])),
             launch_arguments={'enable_zenoh_bridge':'false','enable_critical_link':'false',
+                              'route_input_through_critical_link': LaunchConfiguration('enable_critical_link'),
                               'enable_foxglove_bridge':'false'}.items())]),
         Node(package='foxglove_bridge', executable='foxglove_bridge', name='foxglove_bridge',
              parameters=[{'port':8765}], output='screen'),

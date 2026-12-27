@@ -6,7 +6,7 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchD
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
 
@@ -93,14 +93,18 @@ def generate_launch_description():
         }],
     )
 
+    critical_link_input = LaunchConfiguration("route_input_through_critical_link")
     joy_node = Node(
         package="joy",
         executable="joy_node",
         name="joy_node",
         output="screen",
         emulate_tty=True,
-        # The canonical /joy is vessel-owned; critical_link_receiver publishes it.
-        remappings=[("/joy", "/critical_link/input/joy")],
+        remappings=[("/joy", PythonExpression([
+            "'/critical_link/input/joy' if '", critical_link_input,
+            "'.lower() in ('true', '1') else '/joy'",
+        ]))],
+        parameters=[{"autorepeat_rate": 20.0}],
     )
 
     ground_station_heartbeat = Node(
@@ -108,10 +112,13 @@ def generate_launch_description():
         executable="ground_station_heartbeat_node",
         name="ground_station_heartbeat",
         output="screen",
-        # Only critical_link_receiver publishes the canonical vessel heartbeat.
-        parameters=[
-            {"topic": "/critical_link/input/heartbeat", "period_sec": 1.0}
-        ],
+        parameters=[{
+            "topic": PythonExpression([
+                "'/critical_link/input/heartbeat' if '", critical_link_input,
+                "'.lower() in ('true', '1') else '/heartbeat/ground_station'",
+            ]),
+            "period_sec": 1.0,
+        }],
     )
 
     actual_route = Node(
@@ -172,12 +179,15 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
-            SetEnvironmentVariable("RMW_IMPLEMENTATION", "rmw_cyclonedds_cpp"),
+            SetEnvironmentVariable(
+                "RMW_IMPLEMENTATION",
+                EnvironmentVariable("RMW_IMPLEMENTATION", default_value="rmw_cyclonedds_cpp"),
+            ),
             SetEnvironmentVariable(
                 "CYCLONEDDS_URI",
-                PathJoinSubstitution([
+                EnvironmentVariable("CYCLONEDDS_URI", default_value=PathJoinSubstitution([
                     FindPackageShare("robot"), "config", "cyclonedds_agx.xml"
-                ]),
+                ])),
             ),
             SetEnvironmentVariable("ROS_DOMAIN_ID", "126"),
             SetEnvironmentVariable("ROS_AUTOMATIC_DISCOVERY_RANGE", "SUBNET"),
@@ -219,6 +229,11 @@ def generate_launch_description():
                 "enable_critical_link",
                 default_value="true",
                 description="Start critical_link_sender for joystick and Ground heartbeat.",
+            ),
+            DeclareLaunchArgument(
+                "route_input_through_critical_link",
+                default_value=LaunchConfiguration("enable_critical_link"),
+                description="Route joystick and heartbeat to a local critical-link sender.",
             ),
             DeclareLaunchArgument(
                 "ntrip_caster_config",

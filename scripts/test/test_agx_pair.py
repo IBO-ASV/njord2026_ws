@@ -1,0 +1,115 @@
+"""Check DDS interface selection and direct-input routing without hardware."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from unittest.mock import patch
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.skipif(not Path('/opt/ros/jazzy/setup.bash').exists(), reason='ROS Jazzy required')
+@pytest.mark.parametrize('role,override', [('ground', False), ('ground', True), ('vessel', False)])
+def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, override):
+    scripts = tmp_path / 'scripts'
+    scripts.mkdir(parents=True)
+    helper = scripts / 'run_agx_pair.sh'
+    shutil.copy(ROOT / 'scripts/run_agx_pair.sh', helper)
+    (tmp_path / 'install').mkdir()
+    (tmp_path / 'install/setup.bash').write_text('export PATH="' + str(tmp_path / 'bin') + ':$PATH"\n')
+    (tmp_path / 'bin').mkdir()
+    ip = tmp_path / 'bin/ip'
+    ip.write_text('#!/bin/sh\n[ "$4" = "10.42.0.233" ] || exit 1\necho "10.42.0.233 dev ops_lan src 10.42.0.1 uid 1000"\n')
+    ip.chmod(0o755)
+    ros2 = tmp_path / 'bin/ros2'
+    ros2.write_text('#!/usr/bin/python3\nimport os,sys,json\nprint(json.dumps({"args":sys.argv[1:],"dds":os.environ.get("CYCLONEDDS_URI"),"domain":os.environ["ROS_DOMAIN_ID"],"rmw":os.environ.get("RMW_IMPLEMENTATION"),"fast_profile":os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE")}))\n')
+    ros2.chmod(0o755)
+    env = dict(os.environ)
+    env.pop('NJORD_GROUND_CYCLONEDDS_URI', None)
+    env.pop('NJORD_AGX_ADDRESS', None)
+    env['CYCLONEDDS_URI'] = '/old/incorrect/interface.xml'
+    if override:
+        env['NJORD_GROUND_CYCLONEDDS_URI'] = '<CycloneDDS/>'
+    result = subprocess.run(['bash', str(helper), role], env=env, capture_output=True, text=True, check=True)
+    data = json.loads(result.stdout)
+    assert data['domain'] == '126'
+    assert data['rmw'] == 'rmw_cyclonedds_cpp'
+    assert 'enable_critical_link:=false' in data['args']
+    if role == 'ground':
+        assert data['args'][2] == 'ground_pc.launch.py'
+        if override:
+            assert data['dds'] == '<CycloneDDS/>'
+        else:
+            assert 'address="10.42.0.1"' in data['dds']
+            assert '<AllowMulticast>spdp</AllowMulticast>' in data['dds']
+    else:
+        assert data['dds'] == str(tmp_path / 'src/robot/config/cyclonedds_agx_direct.xml')
+
+
+def test_vessel_cyclonedds_profile_uses_direct_agx_ground_network():
+    profile = (ROOT / 'src/robot/config/cyclonedds_agx_direct.xml').read_text()
+    assert 'address="10.42.0.0"' in profile
+    assert '<AllowMulticast>spdp</AllowMulticast>' in profile
+
+
+@pytest.mark.skipif(not Path('/opt/ros/jazzy/setup.bash').exists(), reason='ROS Jazzy required')
+@pytest.mark.parametrize('role', ['ground', 'vessel'])
+def test_fastdds_does_not_use_custom_profiles_or_route(tmp_path, role):
+    scripts = tmp_path / 'scripts'
+    scripts.mkdir(parents=True)
+    helper = scripts / 'run_agx_pair.sh'
+    shutil.copy(ROOT / 'scripts/run_agx_pair.sh', helper)
+    (tmp_path / 'install').mkdir()
+    (tmp_path / 'bin').mkdir()
+    (tmp_path / 'install/setup.bash').write_text(f'export PATH="{tmp_path}/bin:$PATH"\n')
+    ros2 = tmp_path / 'bin/ros2'
+    ros2.write_text('#!/usr/bin/python3\nimport json,os,sys\nprint(json.dumps({"args":sys.argv[1:], "env":dict(os.environ)}))\n')
+    ros2.chmod(0o755)
+    env = dict(os.environ, FASTRTPS_DEFAULT_PROFILES_FILE='/stale.xml', CYCLONEDDS_URI='/stale.xml')
+    result = subprocess.run(['bash', str(helper), role, '--rmw', 'fastdds', 'enable_nav2:=false'], env=env, capture_output=True, text=True, check=True)
+    data = json.loads(result.stdout)
+    assert data['env']['RMW_IMPLEMENTATION'] == 'rmw_fastrtps_cpp'
+    assert data['env']['ROS_DOMAIN_ID'] == '126'
+    assert 'FASTRTPS_DEFAULT_PROFILES_FILE' not in data['env']
+    assert 'CYCLONEDDS_URI' not in data['env']
+    assert data['args'][-1] == 'enable_nav2:=false'
+
+
+@pytest.mark.parametrize('enabled,routing_override,uses_critical_link', [
+    ('true', None, True),
+    ('false', None, False),
+    ('false', 'true', True),
+])
+def test_ground_topics_follow_transport(enabled, routing_override, uses_critical_link):
+    pytest.importorskip('launch_ros')
+    from launch import LaunchContext
+    from launch_ros.actions import Node
+    from launch_ros.utilities import evaluate_parameters
+    from launch.utilities import perform_substitutions
+
+    spec = importlib.util.spec_from_file_location('ground_launch', ROOT / 'src/robot/launch/ground_pc.launch.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with patch.object(module, 'get_package_share_directory', return_value='/tmp/zed2i_driver'):
+        description = module.generate_launch_description()
+    context = LaunchContext()
+    context.launch_configurations['enable_critical_link'] = enabled
+    routing_arg = next(action for action in description.entities
+                       if getattr(action, 'name', None) == 'route_input_through_critical_link')
+    if routing_override is not None:
+        context.launch_configurations['route_input_through_critical_link'] = routing_override
+    routing_arg.execute(context)
+    nodes = {action._Node__node_name: action
+             for action in description.entities if isinstance(action, Node)}
+    joy = nodes['joy_node']
+    remaps = [(perform_substitutions(context, src), perform_substitutions(context, dst))
+              for src, dst in joy._Node__remappings]
+    expected = '/critical_link/input/joy' if uses_critical_link else '/joy'
+    assert remaps == [('/joy', expected)]
+    heartbeat = nodes['ground_station_heartbeat']
+    params = evaluate_parameters(context, heartbeat._Node__parameters)
+    assert params[0]['topic'] == ('/critical_link/input/heartbeat' if uses_critical_link else '/heartbeat/ground_station')

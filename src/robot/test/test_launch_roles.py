@@ -450,8 +450,7 @@ def test_standalone_does_not_restore_removed_or_unsafe_defaults():
     assert '"enable_drogger_rzs", default_value="false"' in source
     assert '"enable_glim",\n                default_value="false"' in source
     assert '"enable_pcl_buoy_detection", default_value="false"' in source
-    assert "enable_ground_video_h264" in source
-    assert "enable_ground_video_jpeg" in source
+    assert '"enable_ground_video", default_value="true"' in source
     assert '"enable_zenoh_bridge", default_value="false"' in source
     assert '"enable_critical_link", default_value="false"' in source
 
@@ -813,7 +812,8 @@ def test_zenoh_defaults_and_agx_critical_link_use_their_configured_networks():
 
     ground = (root / "src" / "critical_link" / "config" / "ground_sender.yaml").read_text()
     vessel = (root / "src" / "critical_link" / "config" / "vessel_receiver.yaml").read_text()
-    assert '"sensor_lan|192.168.1.72|192.168.1.5|45100"' in ground
+    assert '"ops_lan|10.42.0.1|10.42.0.2|45100"' in ground
+    assert '"tailscale|100.123.47.2|100.82.157.125|45101"' in ground
     assert '"ops_lan|10.42.0.2|45100"' in vessel
     assert '"tailscale|100.82.157.125|45101"' in vessel
 
@@ -837,14 +837,6 @@ def test_ground_zenoh_bridge_can_request_mission_manager_tasks():
         '"/mission/run_task"',
     ):
         assert endpoint in source
-
-
-def test_ground_pc_routes_control_sources_only_to_critical_link_inputs():
-    source = _read_launch_source("ground_pc.launch.py")
-
-    assert '("/joy", "/critical_link/input/joy")' in source
-    assert '"topic": "/critical_link/input/heartbeat"' in source
-    assert '"topic": "/heartbeat/ground_station"' not in source
 
 
 def test_terminal_bringups_include_role_specific_networking():
@@ -931,8 +923,6 @@ def test_ground_pc_is_the_unified_agx_and_minipc_station():
         assert endpoint in bridge
     assert '"/agx/rosbag/set_recording"' in bridge
     assert '"/agx/rosbag/recording_status"' in bridge
-    assert not (root / "src" / "robot" / "launch" / "ground_jetson.launch.py").exists()
-    assert not (root / "config" / "zenoh" / "bridge_ground_jetson.json5").exists()
 
 
 def test_foxglove_v3_telemetry_reaches_the_ground_pc():

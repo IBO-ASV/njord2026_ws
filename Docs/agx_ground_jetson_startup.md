@@ -6,29 +6,33 @@ Verified on 2026-10-13 (JST). Both workspaces: `/home/ibo/njord2026_ws`.
 - Ground Jetson: `ibo@100.115.34.103`, ROS domain 6.
 - Branch on both: `fix/agx-startup`. Their original `test07089` commit IDs differ.
 
-## Start
+## Start the current direct DDS pair
 
 Start the receiver first, once per host:
 
 ```bash
 # Ground Jetson
 ./scripts/run_agx_pair.sh ground
-# Vessel AGX
-./scripts/run_agx_pair.sh vessel
+# Vessel AGX, with thruster output disabled for startup checks
+./scripts/run_agx_pair.sh vessel enable_thruster:=false
 ```
 
-This script must set CycloneDDS before invoking `ros2 launch`: the launch
-process itself creates component-loading service clients. Setting RMW only
-inside a launch description does not configure those clients.
-DDS uses loopback/unicast discovery with 120 participant slots. Zenoh connects
-between the Tailscale addresses, and raw camera/depth/LiDAR clouds remain local.
-Ground Foxglove listens on TCP 8765; front JPEG-RTP uses UDP 5600.
+The helper sets the ROS environment before starting `ros2 launch` so component
+loading and launch-time service clients use the same transport. Both roles use
+ROS domain 126 and CycloneDDS by default on the direct `10.42.0.0/24` network.
+Ground chooses the interface from its route to `10.42.0.233`. Set
+`NJORD_AGX_ADDRESS` to override the route target, or set
+`NJORD_GROUND_CYCLONEDDS_URI` to supply a Ground DDS profile. Use
+`--rmw fastdds` immediately after the role on both hosts to select Fast DDS.
+The helper defaults to sending joystick and heartbeat over DDS.
 
-The AGX launch combines the CPU vessel/control graph and SDK-backed ZED driver.
-Thruster output, alert lamp output, BMS, back camera, Nav2, and MID360 are OFF
-by default. UM982 and ZED are enabled only if their known by-id paths exist.
-No mission is automatically started. These are startup-check defaults, not
-an assertion that the vessel is ready to navigate.
+## October 13 startup record
+
+The historical check used Zenoh over Tailscale and a separate critical link.
+Ground Foxglove listened on TCP 8765 and front JPEG-RTP used UDP 5600.
+Thruster output, alert lamp output, BMS, back camera, Nav2, and MID360 were
+disabled for that check. UM982 and ZED were enabled only when their known by-id
+paths existed.
 
 ## Installed dependencies and build
 
@@ -87,7 +91,7 @@ navigation and vehicle motion were not tested. No boot-time service was enabled.
 
 For a connected MID360, first establish its dedicated network/IP and build the
 Livox driver without overwriting existing submodule changes; then explicitly
-start `./scripts/run_agx_pair.sh vessel enable_mid360:=true`.
+start `./scripts/run_agx_pair.sh vessel enable_thruster:=false enable_mid360:=true`.
 
 ## Fixes
 
