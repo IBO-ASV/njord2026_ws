@@ -22,6 +22,7 @@ class SurgeTrial(YawTuner):
     pool_y_heading = math.radians(90. - 26.932)
     targets = (1., 0., 2., 0., 4., 0., 8., 0.)
     final_pool_y = (3., 22., 3.)
+    speed_limit = .2
     leg_start_y = None
     pool_fix = None
     position_sigma = math.inf
@@ -146,7 +147,7 @@ class SurgeTrial(YawTuner):
             else:
                 self.settled_since = None
             # Rotate along-track/cross-track position errors into the current base_link frame.
-            scale = max(1., math.hypot(error,cross)/.2)
+            scale = max(1., math.hypot(error,cross)/self.speed_limit)
             cmd.linear.x = (error*math.cos(yaw_error)+cross*math.sin(yaw_error))/scale
             cmd.linear.y = (error*math.sin(yaw_error)-cross*math.cos(yaw_error))/scale
             self.message = f'RUNNING target_m={target:.2f} x={along:.3f} y={cross:.3f} vx={vx:.3f} heading_error={math.degrees(yaw_error):.2f} absolute={int(absolute)} position={position:.3f}'
