@@ -73,6 +73,8 @@ def _launch_nav2(context, pkg_robot):
         source_file=params_file,
         root_key=None,
         param_rewrites={
+            **({"planner_server.ros__parameters.GridBased.plugin": "nav2_navfn_planner::NavfnPlanner"}
+               if os.environ.get("ROS_DISTRO") == "jazzy" and params_file == os.path.join(pkg_robot, "config", "nav2_params_humble.yaml") else {}),
             'bt_navigator.ros__parameters.default_nav_to_pose_bt_xml':
                 configured_nav_to_pose_bt_xml,
             'bt_navigator.ros__parameters.default_nav_through_poses_bt_xml':
@@ -85,8 +87,6 @@ def _launch_nav2(context, pkg_robot):
             'collision_monitor.ros__parameters.livox.enabled':
                 LaunchConfiguration('enable_collision_monitor'),
         },
-        **({"value_rewrites": {"nav2_navfn_planner/NavfnPlanner": "nav2_navfn_planner::NavfnPlanner"}}
-           if os.environ.get("ROS_DISTRO") == "jazzy" else {}),
         convert_types=True,
     )
 
