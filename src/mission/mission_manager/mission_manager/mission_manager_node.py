@@ -424,13 +424,13 @@ class MissionManager(Node):
             return self._reject_started(decision.execution_id, ResultCode.REJECTED, "task does not support AUTO")
         if request.dry_run and not task.supports_dry_run:
             return self._reject_started(decision.execution_id, ResultCode.REJECTED, "task does not support dry run")
-        if task.executor == "yaw_tune":
+        if task.executor in ("yaw_tune", "x_tune"):
             if not request.dry_run and not request.request_auto_mode:
-                return self._reject_started(decision.execution_id, ResultCode.REJECTED, "yaw tuning requires AUTO")
+                return self._reject_started(decision.execution_id, ResultCode.REJECTED, "tuning requires AUTO")
             if request.dry_run:
                 self._machine.transition(MissionState.CONFIGURING, execution_id=decision.execution_id,
-                                         stage="validate", message="validating yaw tuning task")
-                self._complete(decision.execution_id, ResultCode.SUCCEEDED, "yaw tuning registration validated")
+                                         stage="validate", message="validating tuning task")
+                self._complete(decision.execution_id, ResultCode.SUCCEEDED, "tuning registration validated")
                 return decision
             return self._finish_configure_route(decision, task, Route("map", (), {}, (), {}), request)
         active_profile = self._active_nav2_profile
@@ -821,12 +821,13 @@ class MissionManager(Node):
         self._navigation.set_feedback_callback(
             self._on_task1_navigation_feedback if task.features.get("cardinal_walls") is True else None
         )
-        if task.executor == "yaw_tune":
+        if task.executor in ("yaw_tune", "x_tune"):
             try:
                 executor = YawTuneExecutor(
                     self.executor, execution_id, self._executor_complete(execution_id),
                     self.get_parameter("yaw_trial_heading_kp").value,
-                    self.get_parameter("yaw_verify_large_angles").value,
+                    self.get_parameter("yaw_verify_large_angles").value and task.executor == "yaw_tune",
+                    surge=task.executor == "x_tune",
                 )
             except Exception as exc:
                 self._complete(execution_id, ResultCode.CONFIGURATION_FAILED, str(exc))
@@ -1169,7 +1170,7 @@ class MissionManager(Node):
     def _complete(self, execution_id: str, code: ResultCode, message: str) -> None:
         if not self._machine.finish(execution_id, code, message):
             return
-        if self._active_task and self._active_task.executor == "yaw_tune":
+        if self._active_task and self._active_task.executor in ("yaw_tune", "x_tune"):
             self._request_manual_mode(execution_id)
         self._action_results[execution_id] = (code, message)
         self._pending_start = None

@@ -29,19 +29,22 @@ class YawTuner(Node):
     verify_large_angles = False
     verification_targets = (60, -60, 60, -60, 120, -120, 180, -180, 360, -360)
 
+    node_name = 'yaw_autotuner'
+    topic_prefix = '/yaw_tuning'
+
     def __init__(self, *, mission_owned=False):
-        super().__init__('yaw_autotuner', use_global_arguments=not mission_owned)
+        super().__init__(self.node_name, use_global_arguments=not mission_owned)
         self.tf = Buffer()
         self.listener = TransformListener(self.tf, self)
         self.command = self.create_publisher(Twist, '/cmd_vel_nav', 10)
         self.active = self.create_publisher(Bool, '/control/tuning_active', 10)
-        self.status = self.create_publisher(String, '/yaw_tuning/status', 10)
+        self.status = self.create_publisher(String, self.topic_prefix + '/status', 10)
         self.create_subscription(ControlState, '/control/state', self.control, 10)
         self.create_subscription(Odometry, '/odometry/filtered/local', self.odom, 10)
         self.params = self.create_client(GetParameters, '/thruster_driver_node/get_parameters')
         if not mission_owned:
-            self.create_service(Trigger, '/yaw_tuning/start', self.start)
-        self.create_service(Trigger, '/yaw_tuning/stop', self.stop)
+            self.create_service(Trigger, self.topic_prefix + '/start', self.start)
+        self.create_service(Trigger, self.topic_prefix + '/stop', self.stop)
         self.state_at = self.rate_at = -math.inf
         self.hold = False
         self.ready = False

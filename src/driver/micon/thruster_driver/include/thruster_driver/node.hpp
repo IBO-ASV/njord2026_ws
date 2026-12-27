@@ -89,6 +89,7 @@ private:
   double max_linear_y_{1.0};
   double max_angular_z_{1.0};
   double control_rate_hz_{50.0};
+  bool neutral_on_zero_{false};
   double watchdog_timeout_sec_{0.5};
   bool use_velocity_feedback_{true};
   double feedback_timeout_sec_{0.5};

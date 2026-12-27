@@ -60,6 +60,7 @@ ThrusterDriverNode::ThrusterDriverNode(const rclcpp::NodeOptions & options)
   {
     throw std::runtime_error("input_scaling limits must be finite and greater than zero");
   }
+  neutral_on_zero_ = declare_parameter<bool>("safety.neutral_on_zero", false);
   watchdog_timeout_sec_ = this->declare_parameter<double>("safety.watchdog_timeout_sec", 0.5);
   use_velocity_feedback_ =
     this->declare_parameter<bool>("control.use_velocity_feedback", true);
@@ -314,7 +315,7 @@ void ThrusterDriverNode::controlTimerCallback()
   }
 
   // A zero command is a stop, never a model-bias-driven motion request.
-  if ((actuator_model_ == "omni_dynamics" || actuator_model_ == "omni_identified_dynamics") &&
+  if ((neutral_on_zero_ || actuator_model_ == "omni_dynamics" || actuator_model_ == "omni_identified_dynamics") &&
     latest_cmd_.linear.x == 0.0 && latest_cmd_.linear.y == 0.0 && latest_cmd_.angular.z == 0.0)
   {
     publishCommands(std::vector<double>(thrusters_.size(), 0.0));
