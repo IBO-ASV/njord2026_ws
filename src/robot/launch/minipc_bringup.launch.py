@@ -318,6 +318,7 @@ def generate_launch_description():
         {
             "active_nav2_profile": active_nav2_profile,
             "ground_link_return_monitor_log_level": ground_link_return_monitor_log_level,
+            "heading_topic": LaunchConfiguration("heading_topic"),
             "map_projection_service": LaunchConfiguration("map_projection_service"),
         },
     )
@@ -382,7 +383,7 @@ def generate_launch_description():
         package="foxglove_logger",
         executable="foxglove_logger_node",
         name="foxglove_logger",
-        parameters=[{"odometry_topic": "/odometry/filtered/local"}],
+        parameters=[{"odometry_topic": "/odometry/filtered/local", "heading_topic": LaunchConfiguration("heading_topic")}],
         # output="screen",
     )
     ground_speed = Node(
@@ -426,7 +427,7 @@ def generate_launch_description():
             # A wall remains if it later leaves the camera field of view;
             # retirement is controlled only by crossing its course plane.
             "latest_per_class_only": True,
-            "true_north_heading_topic": "/sensor/vehicle_gnss/compass/raw",
+            "true_north_heading_topic": LaunchConfiguration("heading_topic"),
             "true_north_confirmations_required": 10,
             "wall_enable_topic": "/task1/cardinal_wall_enable",
             "retire_passed_cardinal_walls_from_base_pose": True,
@@ -591,6 +592,7 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
+            DeclareLaunchArgument("heading_topic", default_value="/sensor/vehicle_gnss/compass/raw"),
             DeclareLaunchArgument(
                 "serial_port",
                 default_value=(

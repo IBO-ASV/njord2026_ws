@@ -92,4 +92,6 @@ install(PROGRAMS scripts/gnss_heading_imu.py DESTINATION lib/${PROJECT_NAME} REN
 install(PROGRAMS scripts/runtime_parameter_sync.py DESTINATION lib/robot)
 install(PROGRAMS scripts/agx_rosbag_record_manager.py DESTINATION lib/robot RENAME agx_rosbag_record_manager)
 
+install(PROGRAMS scripts/pool_map_heading.py DESTINATION lib/robot RENAME pool_map_heading)
+
 ament_package()

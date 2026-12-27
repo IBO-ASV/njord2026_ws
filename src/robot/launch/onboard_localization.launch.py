@@ -25,9 +25,10 @@ def generate_launch_description():
  # Keep map ENU. The requested home yaw is a goal orientation.
  map_projection = {**common, "wait_for_datum": True, "use_local_cartesian": True,
                    "datum": [home["latitude"], home["longitude"], 0.0]}
- heading=('imu','/localization/gnss_heading_imu');fix=('gps/fix','/sensor/vehicle_gnss/fix/raw')
+ heading=('imu','/localization/map_heading_imu');fix=('gps/fix','/sensor/vehicle_gnss/fix/raw')
  return LaunchDescription([
   DeclareLaunchArgument('use_sim_time',default_value='false'),
+  DeclareLaunchArgument('pool_map_directory', default_value=str(Path.home() / 'campus_maps/sessions/siota_25m_20261227_104119/outputs/start_corner/rim_z0')),
   DeclareLaunchArgument('enable_gnss_map',default_value='true'),
   DeclareLaunchArgument('glim_acc_scale',default_value='1.0'),
   DeclareLaunchArgument('swap_gnss_antennas', default_value='true', choices=['true', 'false']),
@@ -41,7 +42,8 @@ def generate_launch_description():
    'local_odom_topic': '/odometry/filtered/local', 'use_livox_mount_tf': 'true',
   }),
   GroupAction(condition=IfCondition(C('enable_gnss_map')),actions=[
-   Node(package='robot',executable='gnss_heading_imu',parameters=[{'use_sim_time':sim}]),
+   Node(package='robot', executable='pool_map_heading', output='screen', additional_env={'OPENBLAS_NUM_THREADS':'1'},
+        parameters=[{'use_sim_time':sim,'map_directory':C('pool_map_directory')}]),
    Node(package='robot_localization',executable='ekf_node',name='ekf_onboard_map',parameters=[P([FindPackageShare('robot'),'config','ekf_onboard_map.yaml']),{'use_sim_time':sim}],remappings=[('odometry/filtered','/odometry/filtered/global')]),
    Node(package='robot_localization',executable='navsat_transform_node',name='navsat_map',parameters=[map_projection],
         arguments=['--ros-args', '--log-level', 'WARN'],

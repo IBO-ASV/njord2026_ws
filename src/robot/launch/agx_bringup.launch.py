@@ -44,7 +44,7 @@ def generate_launch_description():
     core_args = {key: cfg(key) for key in (
         'enable_um982', 'enable_um982_rtk', 'swap_gnss_antennas', 'um982_port', 'bms_serial_port', 'enable_thruster', 'enable_bms',
         'enable_alert_lamp', 'enable_sbus', 'enable_back_cam', 'enable_nav2', 'use_sim_time')}
-    core_args.update({'enable_zenoh_bridge': 'false', 'enable_critical_link': 'false',
+    core_args.update({'heading_topic': PythonExpression(["'/localization/map_heading' if '", cfg('enable_glim'), "' == 'true' else '/sensor/vehicle_gnss/compass/raw'"]),'enable_zenoh_bridge': 'false', 'enable_critical_link': 'false',
                       'enable_back_cam_ground_video': 'false',
                       'enable_back_cam_jpeg_ground_video': 'false',
                       'enable_autonomy_supervisor': 'false', 'active_nav2_profile': cfg('task'),

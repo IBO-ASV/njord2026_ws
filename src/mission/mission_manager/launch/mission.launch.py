@@ -12,6 +12,7 @@ def generate_launch_description():
         DeclareLaunchArgument("runtime_mode", default_value="nav2", choices=["nav2", "task2_sim"]),
         DeclareLaunchArgument("force_runtime_reconfigure", default_value="false"),
         DeclareLaunchArgument("skip_coordinate_projection", default_value="false"),
+        DeclareLaunchArgument("heading_topic", default_value="/sensor/vehicle_gnss/compass/raw"),
         DeclareLaunchArgument("map_projection_service", default_value="/fromLL"),
         DeclareLaunchArgument("waypoint_transform_enabled", default_value="false"),
         DeclareLaunchArgument("waypoint_transform_anchor_latitude", default_value="0.0"),
@@ -33,6 +34,7 @@ def generate_launch_description():
             package="mission_manager",
             executable="ground_link_return_monitor_node",
             name="ground_link_return_monitor",
+            remappings=[("/sensor/vehicle_gnss/compass/raw", LaunchConfiguration("heading_topic"))],
             output="screen",
             arguments=[
                 "--ros-args",
