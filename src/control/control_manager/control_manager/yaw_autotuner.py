@@ -26,7 +26,7 @@ class YawTuner(Node):
     steps = tuple(map(math.radians, (15, -15, 0)))
     duration = 8.0
     verify_large_angles = False
-    verification_targets = (60, -60, 120, 180, 360)
+    verification_targets = (60, -60, 60, -60, 120, -120, 180, -180, 360, -360)
 
     def __init__(self, *, mission_owned=False):
         super().__init__('yaw_autotuner', use_global_arguments=not mission_owned)

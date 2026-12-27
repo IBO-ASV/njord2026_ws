@@ -58,7 +58,8 @@ def test_second_nav_publisher_blocks_trial():
 
 def test_verification_requires_settled_unwrapped_target():
     n = YawTuner.__new__(YawTuner)
-    n.index = 4
+    assert set(n.verification_targets) == {60, -60, 120, -120, 180, -180, 360, -360}
+    n.index = len(n.verification_targets) - 1
     n.phase_at = 0.
     n.settled_since = None
     n.gains = (1.,)
@@ -66,8 +67,8 @@ def test_verification_requires_settled_unwrapped_target():
     n.active, n.command, n.end, n.get_logger = Mock(), Mock(), Mock(), Mock()
     n.turn = 0.
     n.verify_step(1.)
-    assert n.command.publish.call_args.args[0].angular.z == .5
-    n.turn = math.radians(357)
+    assert n.command.publish.call_args.args[0].angular.z == -.5
+    n.turn = math.radians(-357)
     n.verify_step(2.)
     n.end.assert_not_called()
     n.verify_step(3.1)
