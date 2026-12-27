@@ -27,6 +27,7 @@ def generate_launch_description():
         'lidar_model': 'auto',
         'enable_zed2i': str(Path(camera).exists()).lower(),
         'enable_um982': str(Path(um982).exists()).lower(),
+        'enable_um982_rtk': 'true',
         'um982_port': um982,
         'bms_serial_port': ('/dev/serial/by-id/'
                             'usb-Espressif_USB_JTAG_serial_debug_unit_'
@@ -41,7 +42,7 @@ def generate_launch_description():
         'enable_gpu_perception': PythonExpression(["'true' if '",cfg('task'),"' == 'task1' else 'false'"]),
     }
     core_args = {key: cfg(key) for key in (
-        'enable_um982', 'swap_gnss_antennas', 'um982_port', 'bms_serial_port', 'enable_thruster', 'enable_bms',
+        'enable_um982', 'enable_um982_rtk', 'swap_gnss_antennas', 'um982_port', 'bms_serial_port', 'enable_thruster', 'enable_bms',
         'enable_alert_lamp', 'enable_sbus', 'enable_back_cam', 'enable_nav2', 'use_sim_time')}
     core_args.update({'enable_zenoh_bridge': 'false', 'enable_critical_link': 'false',
                       'enable_back_cam_ground_video': 'false',
