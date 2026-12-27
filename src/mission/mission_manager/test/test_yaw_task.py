@@ -29,3 +29,8 @@ def test_stop_and_completion_release_node():
             assert done.call_args.args[0].status is status
             ros.remove_node.assert_called_once_with(node)
             node.destroy_node.assert_called_once()
+
+def test_single_gain_trial():
+    with patch('mission_manager.executors.yaw_tune.YawTuner') as cls:
+        YawTuneExecutor(Mock(), 'trial', Mock(), 2.5)
+        assert cls.return_value.gains == (2.5,)

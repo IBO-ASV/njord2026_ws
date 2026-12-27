@@ -1,4 +1,5 @@
 """Own one yaw tuner for the lifetime of its mission."""
+import math
 import time
 
 from control_manager.yaw_autotuner import YawTuner
@@ -9,8 +10,12 @@ from .base import ExecutionResult, ExecutorStatus
 
 
 class YawTuneExecutor:
-    def __init__(self, ros_executor, execution_id, complete):
+    def __init__(self, ros_executor, execution_id, complete, heading_kp=0.0):
+        if not math.isfinite(heading_kp) or heading_kp < 0:
+            raise ValueError("yaw_trial_heading_kp must be finite and nonnegative")
         self.node = YawTuner(mission_owned=True)
+        if heading_kp > 0:
+            self.node.gains = (heading_kp,)
         self.ros_executor = ros_executor
         self.ros_executor.add_node(self.node)
         self.execution_id = execution_id
