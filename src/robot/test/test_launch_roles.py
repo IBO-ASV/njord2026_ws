@@ -1014,3 +1014,16 @@ def test_zenoh_routes_the_low_rate_annotated_yolo_preview_to_minipc():
 
     assert topic in jetson.split("publishers:", 1)[1].split("subscribers:", 1)[0]
     assert topic in minipc.split("subscribers:", 1)[1]
+
+@pytest.mark.parametrize("enabled", ["True", "False"])
+def test_autonomy_monitor_follows_supervisor(enabled, monkeypatch):
+    from launch import LaunchContext
+
+    launch = _load_launch_module("heartbeat.launch.py")
+    context = LaunchContext()
+    context.launch_configurations.update(role="minipc", heartbeat_monitor_zed2i="true",
+                                        heartbeat_monitor_lidar="true", heartbeat_monitor_autonomy=enabled)
+    monkeypatch.setattr(launch, "_monitor", lambda role, name, *args: name)
+    nodes = launch._launch_setup(context)
+    assert ("autonomy_heartbeat" in nodes) == (enabled == "True")
+    assert "ground_station_heartbeat" in nodes

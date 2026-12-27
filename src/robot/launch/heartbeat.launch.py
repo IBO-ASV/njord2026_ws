@@ -161,6 +161,8 @@ def _launch_setup(context, *args, **kwargs):
     monitor_zed2i = LaunchConfiguration("heartbeat_monitor_zed2i").perform(context)
     monitor_lidar = LaunchConfiguration("heartbeat_monitor_lidar").perform(context)
     disabled = set()
+    if LaunchConfiguration("heartbeat_monitor_autonomy").perform(context).lower() == "false":
+        disabled.add("autonomy_heartbeat")
     if monitor_zed2i.strip().lower() in {"0", "false", "no", "off"}:
         disabled.add("front_camera")
     if monitor_lidar.strip().lower() in {"0", "false", "no", "off"}:
@@ -203,6 +205,7 @@ def generate_launch_description():
         [
             DeclareLaunchArgument("role", choices=list(_ROLES), default_value="minipc"),
             DeclareLaunchArgument("heartbeat_monitor_zed2i", default_value="true"),
+            DeclareLaunchArgument("heartbeat_monitor_autonomy", default_value="true"),
             DeclareLaunchArgument("heartbeat_monitor_lidar", default_value="true"),
             OpaqueFunction(function=_launch_setup),
         ]

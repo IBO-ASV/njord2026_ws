@@ -560,22 +560,22 @@ def generate_launch_description():
     # The supervisor owns the readiness and liveness signals consumed by the
     # command arbiter and alert lamp.  It can start before Nav2: it reports
     # ready only after the action server and a fresh waypoint plan appear.
+    run_autonomy_supervisor = PythonExpression([
+        "'", enable_autonomy_supervisor, "' == 'true' and '", active_nav2_profile, "' != 'task2'",
+    ])
     autonomy_supervisor = Node(
         package="diagnostic_monitors",
         executable="autonomy_supervisor_node",
         name="autonomy_supervisor",
         output="screen",
-        condition=IfCondition(PythonExpression([
-            "'", enable_autonomy_supervisor, "' == 'true' and '",
-            active_nav2_profile, "' != 'task2'",
-        ])),
+        condition=IfCondition(run_autonomy_supervisor),
     )
 
     heartbeat_launch = include_launch(
         "robot",
         ["launch", "heartbeat.launch.py"],
         None,
-        {"role": "minipc"},
+        {"role": "minipc", "heartbeat_monitor_autonomy": run_autonomy_supervisor},
     )
 
     networking_launch = include_launch(
