@@ -4,7 +4,8 @@ import time
 
 from geometry_msgs.msg import Twist
 from rclpy.time import Time
-from sensor_msgs.msg import Imu
+from nav_msgs.msg import Odometry
+from sensor_msgs.msg import Imu, NavSatFix
 from std_msgs.msg import Bool
 
 from .yaw_autotuner import YawTuner, angle_delta
@@ -19,12 +20,41 @@ class SurgeTrial(YawTuner):
 
     # Siota survey: pool +Y bears 26.932 degrees clockwise from true north.
     pool_y_heading = math.radians(90. - 26.932)
-    targets = (.5, 0., 1., 0., 1.5, 0.)
+    targets = (1., 0., 2., 0., 4., 0., 8., 0., 16., 0.)
+    pool_fix = None
+    position_sigma = math.inf
+    fix_at = pool_at = -math.inf
     map_heading_at = -math.inf
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.create_subscription(Imu, '/localization/map_heading_imu', self.on_map_heading, 10)
+
+        self.create_subscription(Odometry, '/odometry/filtered/global', self.pool_pose, 10)
+        self.create_subscription(NavSatFix, '/sensor/vehicle_gnss/fix/raw', self.fix_quality, 10)
+
+    def pool_pose(self, msg):
+        age = (self.get_clock().now()-Time.from_msg(msg.header.stamp)).nanoseconds/1e9
+        if 0 <= age <= .5 and msg.header.frame_id.strip('/') == 'map':
+            p = msg.pose.pose.position
+            c, s = math.cos(self.pool_y_heading), math.sin(self.pool_y_heading)
+            self.pool_fix = (s*p.x-c*p.y, c*p.x+s*p.y)
+            self.pool_at = time.monotonic()-age
+
+    def fix_quality(self, msg):
+        age = (self.get_clock().now()-Time.from_msg(msg.header.stamp)).nanoseconds/1e9
+        variances = (msg.position_covariance[0], msg.position_covariance[4])
+        if 0 <= age <= 1 and all(math.isfinite(v) and v > 0 for v in variances):
+            self.position_sigma = math.sqrt(max(variances))
+            self.fix_at = time.monotonic()-age
+
+    def check_course(self, now, remaining):
+        if self.pool_fix is None or now-self.pool_at > .5 or now-self.fix_at > 1:
+            raise ValueError('stale pool position or GNSS uncertainty')
+        x,y = self.pool_fix
+        margin = min(x,12.93297-x,y,24.9067-y,y+remaining,24.9067-y-remaining)
+        if not math.isfinite(x+y+remaining) or margin < 1.+self.position_sigma:
+            raise ValueError(f'pool clearance {margin:.2f} m, required {1.+self.position_sigma:.2f} m')
 
     def on_map_heading(self, msg):
         age = (self.get_clock().now()-Time.from_msg(msg.header.stamp)).nanoseconds/1e9
@@ -56,6 +86,7 @@ class SurgeTrial(YawTuner):
         cmd = Twist()
         cmd.angular.z = max(-2., min(2., yaw_error))
         if self.origin is None:
+            self.check_course(now, self.targets[0])
             if now-self.phase_at > 25:
                 raise ValueError('pool +Y alignment timed out')
             if abs(yaw_error) <= math.radians(5) and abs(self.rate) <= .1 and math.hypot(vx,vy) <= .08:
@@ -75,6 +106,7 @@ class SurgeTrial(YawTuner):
             target = self.targets[self.index]
             leg = target or self.targets[self.index-1]
             error = target-along
+            self.check_course(now, error)
             if abs(cross) > .40 or abs(yaw_error) > math.radians(20):
                 raise ValueError(f'cross-track or heading limit: y={cross:.3f} m')
             if not -.35 <= along <= leg+.35 or math.hypot(vx,vy) > .45 or now-self.phase_at > 20+leg/.1:
