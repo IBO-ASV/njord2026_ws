@@ -97,3 +97,25 @@ python3 -m pytest -q src/control/velocity_autotuner/test
 
 終了時の選定ゲイン反映、YAML読込、復元失敗・再試行、一時停止と非同期応答の競合を検証しています。
 実船での調整性能は未検証です。
+
+## 実船の方位保持ゲインを選ぶ
+
+AGXで `scripts/operations/run_agx_pair.sh vessel thruster_use_velocity_feedback:=true`
+を起動し、別端末で `scripts/operations/run_agx_velocity_tuner.sh yaw` を起動します。
+前後速度チューナーとyawチューナーは同じ調整指令トピックを使うので、起動するのは一方だけです。
+同じDDS環境のCLIから、艇を停止させAUTO許可を確認して開始します。
+
+```bash
+ros2 service call /yaw_tuning/start std_srvs/srv/Trigger '{}'
+ros2 topic echo /yaw_tuning/status
+# 中断
+ros2 service call /yaw_tuning/stop std_srvs/srv/Trigger '{}'
+```
+
+map → base_link の開始方位を基準に、+15°、−15°、0°を各8秒試します。
+前後・横指令はゼロです。方位誤差に掛けるPゲインを4通り試し、
+各目標の終端誤差が5°以内の候補から、絶対方位誤差の時間積分が最小のものを選びます。
+指令は±0.5 rad/s、実測の停止閾値は1 rad/s、開始からの累積角の停止閾値は±360°です。
+AGXの正逆共通推力上限はT200の16 V表の逆転端から39.90 N/基としています。
+完了・中断後はMANUALに切り替えます。結果は ~/njord_tuning/yaw_*.csv と
+同名のYAMLに保存されます。heading_kp の単位は 1/s です。

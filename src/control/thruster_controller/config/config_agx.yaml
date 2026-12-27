@@ -120,8 +120,8 @@ thruster_controller_node:
       links: ["thruster_RR", "thruster_RL", "thruster_FR", "thruster_FL"]
       angle_rad: [2.356194, -2.356194, 0.785398, -0.785398]
       reverse: [true, false, false, true]
-      # BlueRobotics T200 @16V max thrust ~51.5N
-      max_thrust: [100.0, 100.0, 100.0, 100.0]
+      # T200 @16 V: 5.24504/4.06948 kgf forward/reverse; common limit rounded down.
+      max_thrust: [39.90, 39.90, 39.90, 39.90]
 
     topics:
       cmd_vel: "cmd_vel"
