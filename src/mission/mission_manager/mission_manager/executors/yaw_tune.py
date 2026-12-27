@@ -11,14 +11,19 @@ from .base import ExecutionResult, ExecutorStatus
 
 
 class YawTuneExecutor:
-    def __init__(self, ros_executor, execution_id, complete, heading_kp=0.0, verify_large_angles=False, surge=False, pool_final_only=False):
+    def __init__(self, ros_executor, execution_id, complete, heading_kp=0.0, verify_large_angles=False, surge=False, pool_final_only=False, pool_round_trip_m=0.0):
         if not math.isfinite(heading_kp) or heading_kp < 0:
             raise ValueError("yaw_trial_heading_kp must be finite and nonnegative")
         if verify_large_angles and heading_kp <= 0:
             raise ValueError("angle verification requires a selected heading gain")
+        if surge and (not math.isfinite(pool_round_trip_m) or pool_round_trip_m < 0 or (pool_round_trip_m and pool_final_only)):
+            raise ValueError("invalid or conflicting pool round-trip settings")
         self.node = SurgeTrial(mission_owned=True) if surge else YawTuner(mission_owned=True)
         if surge and pool_final_only:
             self.node.targets = ()
+        if surge and pool_round_trip_m > 0:
+            self.node.targets = (pool_round_trip_m, 0.)
+            self.node.final_pool_y = ()
         if heading_kp > 0:
             self.node.gains = (heading_kp,)
         self.node.verify_large_angles = surge or verify_large_angles
