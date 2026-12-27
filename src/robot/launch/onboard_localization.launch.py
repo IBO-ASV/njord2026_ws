@@ -43,7 +43,11 @@ def generate_launch_description():
   GroupAction(condition=IfCondition(C('enable_gnss_map')),actions=[
    Node(package='robot',executable='gnss_heading_imu',parameters=[{'use_sim_time':sim}]),
    Node(package='robot_localization',executable='ekf_node',name='ekf_onboard_map',parameters=[P([FindPackageShare('robot'),'config','ekf_onboard_map.yaml']),{'use_sim_time':sim}],remappings=[('odometry/filtered','/odometry/filtered/global')]),
-   Node(package='robot_localization',executable='navsat_transform_node',name='navsat_map',parameters=[map_projection],remappings=[heading,fix,('odometry/filtered','/odometry/filtered/global'),('odometry/gps','/localization/gnss_map'),('fromLL','/localization/map/fromLL'),('toLL','/localization/map/toLL'),('datum','/localization/map/datum'),('setUTMZone','/localization/map/setUTMZone')]),
-   Node(package='robot_localization',executable='navsat_transform_node',name='navsat_routes_odom',parameters=[common],remappings=[heading,fix,('odometry/filtered','/odometry/filtered/local'),('odometry/gps','/localization/gnss_odom_projection')]),
+   Node(package='robot_localization',executable='navsat_transform_node',name='navsat_map',parameters=[map_projection],
+        arguments=['--ros-args', '--log-level', 'WARN'],
+        remappings=[heading,fix,('odometry/filtered','/odometry/filtered/global'),('odometry/gps','/localization/gnss_map'),('fromLL','/localization/map/fromLL'),('toLL','/localization/map/toLL'),('datum','/localization/map/datum'),('setUTMZone','/localization/map/setUTMZone')]),
+   Node(package='robot_localization',executable='navsat_transform_node',name='navsat_routes_odom',parameters=[common],
+        arguments=['--ros-args', '--log-level', 'WARN'],
+        remappings=[heading,fix,('odometry/filtered','/odometry/filtered/local'),('odometry/gps','/localization/gnss_odom_projection')]),
   ])
  ])
