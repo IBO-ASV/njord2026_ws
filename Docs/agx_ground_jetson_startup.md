@@ -26,6 +26,12 @@ Ground chooses the interface from its route to `10.42.0.233`. Set
 `--rmw fastdds` immediately after the role on both hosts to select Fast DDS.
 The helper defaults to sending joystick and heartbeat over DDS.
 
+Vessel bringup enables Livox by default. It pings the configured addresses and
+selects MID‑360 at `192.168.1.151` or MID‑360S at `192.168.1.114` when exactly
+one model replies. If neither or both reply, bringup logs a warning and skips
+the LiDAR driver. Use `lidar_model:=mid360` or `lidar_model:=mid360s` to bypass
+the probe, or `enable_mid360:=false` to disable LiDAR.
+
 The vessel starts Foxglove Bridge at `ws://10.42.0.233:8765`. Pass
 `foxglove_address:=<bind-address>` or `foxglove_port:=<port>` to the vessel
 command to change the listener. Pass `enable_foxglove_bridge:=false` to disable it.

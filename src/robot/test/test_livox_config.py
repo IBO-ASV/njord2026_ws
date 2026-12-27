@@ -1,5 +1,10 @@
+import importlib.util
 import json
 import os
+from pathlib import Path
+from subprocess import CompletedProcess
+
+import pytest
 
 from ament_index_python.packages import get_package_share_directory
 
@@ -69,6 +74,31 @@ def test_mid360s_platform_lidar_configs_present():
         for entry in lidar_configs:
             assert "ip" in entry
         assert "host_net_info" in config["Mid360s"]
+
+
+@pytest.mark.parametrize(("replies", "model"), [
+    ({"192.168.1.151"}, "mid360"),
+    ({"192.168.1.114"}, "mid360s"),
+    ({"192.168.1.151", "192.168.1.114"}, None),
+    (set(), None),
+])
+def test_lidar_auto_selects_only_one_responding_model(monkeypatch, replies, model):
+    share_dir = Path(get_package_share_directory("robot"))
+    spec = importlib.util.spec_from_file_location("lidar_launch", share_dir / "launch" / "lidar.launch.py")
+    lidar_launch = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lidar_launch)
+    checked = []
+
+    def ping(command, **kwargs):
+        checked.append(command[-1])
+        assert command[0] == "ping"
+        return CompletedProcess(command, int(command[-1] not in replies))
+
+    monkeypatch.setattr(lidar_launch.subprocess, "run", ping)
+    assert lidar_launch.detect_lidar_model(share_dir / "config" / "livox") == model
+    assert set(checked) == {"192.168.1.151", "192.168.1.114"}
+
+
 def test_lidar_launch_routes_raw_imu_through_si_scaler():
     share_dir = get_package_share_directory("robot")
     launch_path = os.path.join(share_dir, "launch", "lidar.launch.py")
