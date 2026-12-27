@@ -199,8 +199,11 @@ ThrusterDriverNode::ThrusterDriverNode(const rclcpp::NodeOptions & options)
     throw std::runtime_error("input_mode must be 'cmd_vel' or 'duty_array'");
   }
 
-  parameter_callback_handle_ = this->add_on_set_parameters_callback(
-    std::bind(&ThrusterDriverNode::onSetParameters, this, std::placeholders::_1));
+  if (output_mode_ == "force_newton") {
+    // Keep the validated limits and mapping fixed for three-wheel duty profiles.
+    parameter_callback_handle_ = this->add_on_set_parameters_callback(
+      std::bind(&ThrusterDriverNode::onSetParameters, this, std::placeholders::_1));
+  }
 
   RCLCPP_INFO(
     this->get_logger(),
