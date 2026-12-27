@@ -17,6 +17,8 @@ class SurgeTrial(YawTuner):
     sample = None
     sample_at = -math.inf
 
+    # Siota survey: pool +Y bears 26.932 degrees clockwise from true north.
+    pool_y_heading = math.radians(90. - 26.932)
     targets = (.5, 0., 1., 0., 1.5, 0.)
     map_heading_at = -math.inf
 
@@ -50,12 +52,12 @@ class SurgeTrial(YawTuner):
         x, y, heading, vx, vy = self.sample
         if now-self.map_heading_at > .5:
             raise ValueError('stale surveyed heading')
-        yaw_error = angle_delta(math.pi/2, self.heading())
+        yaw_error = angle_delta(self.pool_y_heading, self.heading())
         cmd = Twist()
         cmd.angular.z = max(-2., min(2., yaw_error))
         if self.origin is None:
             if now-self.phase_at > 25:
-                raise ValueError('north alignment timed out')
+                raise ValueError('pool +Y alignment timed out')
             if abs(yaw_error) <= math.radians(5) and abs(self.rate) <= .1 and math.hypot(vx,vy) <= .08:
                 if self.settled_since is None:
                     self.settled_since = now
@@ -64,12 +66,12 @@ class SurgeTrial(YawTuner):
                     self.phase_at, self.settled_since = now, None
             else:
                 self.settled_since = None
-            self.message = 'ALIGNING north'
+            self.message = 'ALIGNING pool +Y'
         else:
-            ox, oy, north = self.origin
+            ox, oy, axis = self.origin
             dx, dy = x-ox, y-oy
-            along = dx*math.cos(north) + dy*math.sin(north)
-            cross = -dx*math.sin(north) + dy*math.cos(north)
+            along = dx*math.cos(axis) + dy*math.sin(axis)
+            cross = -dx*math.sin(axis) + dy*math.cos(axis)
             target = self.targets[self.index]
             leg = target or self.targets[self.index-1]
             error = target-along
@@ -81,15 +83,15 @@ class SurgeTrial(YawTuner):
                 if self.settled_since is None:
                     self.settled_since = now
                 if now-self.settled_since >= 1.:
-                    self.get_logger().info(f'North X verified target={target:.2f} x={along:.3f} y={cross:.3f} heading_error={math.degrees(yaw_error):.2f}')
+                    self.get_logger().info(f'Pool +Y verified target={target:.2f} x={along:.3f} y={cross:.3f} heading_error={math.degrees(yaw_error):.2f}')
                     self.index += 1
                     self.phase_at, self.settled_since = now, None
                     if self.index == len(self.targets):
-                        self.end('COMPLETE north X position trial')
+                        self.end('COMPLETE pool +Y position trial')
                     return
             else:
                 self.settled_since = None
-            # Rotate north/left position errors into the current base_link frame.
+            # Rotate along-track/cross-track position errors into the current base_link frame.
             scale = max(1., math.hypot(error,cross)/.2)
             cmd.linear.x = (error*math.cos(yaw_error)+cross*math.sin(yaw_error))/scale
             cmd.linear.y = (error*math.sin(yaw_error)-cross*math.cos(yaw_error))/scale
