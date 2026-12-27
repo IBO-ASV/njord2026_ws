@@ -18,6 +18,12 @@
 			<inertia ixx="1." ixy="0." ixz="0." iyx="0." iyy="1." iyz="0." izx="0." izy="0." izz="1."/>
 		</inertial>
 	</link>
+	<link name="zikoiti_base"/>
+	<joint name="zikoiti_base_joint" type="fixed">
+		<parent link="base_link"/>
+		<child link="zikoiti_base"/>
+		<origin rpy="0 0 0" xyz="0.30 -0.30 1.00"/>
+	</joint>
 	<link name="livox_frame">
 		<visual>
 			<geometry>
@@ -33,10 +39,10 @@
 		</inertial>
 	</link>
 	<joint name="lidar_joint" type="fixed">
-		<parent link="base_link"/>
+		<parent link="zikoiti_base"/>
 		<child link="livox_frame"/>
 		<!-- The MID-360 is mounted upside down: 180 degrees about X. -->
-		<origin rpy="3.141592653589793 0 0" xyz="0.5 0.0 0.8"/>
+		<origin rpy="3.141592653589793 0 0" xyz="0.20 0.30 -0.20"/>
 	</joint>
 	<link name="imu_link">
 		<visual>
@@ -53,9 +59,9 @@
 		</inertial>
 	</link>
 	<joint name="imu_joint" type="fixed">
-		<parent link="base_link"/>
+		<parent link="zikoiti_base"/>
 		<child link="imu_link"/>
-		<origin rpy="0 0 0" xyz="0.0 0.0 0.2"/>
+		<origin rpy="0 0 0" xyz="-0.30 0.30 -0.80"/>
 	</joint>
 	<link name="gnss_link">
 		<visual>
@@ -72,9 +78,9 @@
 		</inertial>
 	</link>
 	<joint name="gnss_joint" type="fixed">
-		<parent link="base_link"/>
+		<parent link="zikoiti_base"/>
 		<child link="gnss_link"/>
-		<origin rpy="0 0 0" xyz="-0.5 0.4 1.0"/>
+		<origin rpy="0 0 0" xyz="-0.80 0.70 0"/>
 	</joint>
 	<link name="gnss_sub_link">
 		<visual>
@@ -89,9 +95,9 @@
 		</inertial>
 	</link>
 	<joint name="gnss_sub_joint" type="fixed">
-		<parent link="base_link"/>
+		<parent link="zikoiti_base"/>
 		<child link="gnss_sub_link"/>
-		<origin rpy="0 0 0" xyz="-0.5 -0.4 1.0"/>
+		<origin rpy="0 0 0" xyz="-0.80 -0.10 0"/>
 	</joint>
 	<link name="thruster_FR">
 		<visual>
