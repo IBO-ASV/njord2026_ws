@@ -74,7 +74,7 @@ Ground側は`/joy`と`/heartbeat/ground_station`をDDSで直接送信します�
 CycloneDDSはマルチキャストで参加者を探索し、データはユニキャストで送信します。
 critical linkを明示的に有効化した場合は専用入力トピックへ切り替わります。
 
-Ground側のDDS NICは`ip -4 route get 10.42.0.233`の送信元IPv4から選択します。
+Ground側のDDS NICは`ip -4 route get 192.168.1.233`の送信元IPv4から選択します。
 AGXの接続先が異なる場合は`NJORD_AGX_ADDRESS=<AGXのLAN IP>`を指定してください。
 この変数はNIC選択に使います。DDSの固定peer設定やVPN経由の探索は追加しません。
 独自DDS設定を使う場合は`NJORD_GROUND_CYCLONEDDS_URI=/absolute/path/config.xml`を指定できます。
@@ -128,7 +128,7 @@ unset ROS_LOCALHOST_ONLY
 if [ -n "${NJORD_GROUND_CYCLONEDDS_URI:-}" ]; then
   export CYCLONEDDS_URI="$NJORD_GROUND_CYCLONEDDS_URI"
 else
-  njord_ground_address=$(ip -4 route get "${NJORD_AGX_ADDRESS:-10.42.0.233}" 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") {print $(i+1); exit}}')
+  njord_ground_address=$(ip -4 route get "${NJORD_AGX_ADDRESS:-192.168.1.233}" 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") {print $(i+1); exit}}')
   if [[ "$njord_ground_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     export CYCLONEDDS_URI="<CycloneDDS><Domain Id=\"any\"><General><Interfaces><NetworkInterface address=\"${njord_ground_address}\" /></Interfaces><AllowMulticast>spdp</AllowMulticast></General><Discovery><ParticipantIndex>auto</ParticipantIndex><MaxAutoParticipantIndex>120</MaxAutoParticipantIndex></Discovery></Domain></CycloneDDS>"
   else
