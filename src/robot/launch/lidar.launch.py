@@ -30,22 +30,35 @@ LIDAR_MODEL_TO_CONFIG_FILE = {
 }
 
 
+def responding_address(addresses):
+    for address in addresses:
+        result = subprocess.run(
+            ["ping", "-n", "-c", "1", "-W", "1", address],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=2, check=False,
+        )
+        if result.returncode == 0:
+            return address
+    return None
+
+
 def detect_lidar_model(config_directory):
     logger = get_logger("livox")
     responders = {}
     try:
+        addresses = {}
         for model, filename in LIDAR_MODEL_TO_CONFIG_FILE.items():
             config = json.loads((config_directory / filename).read_text())
-            for sensor in config["lidar_configs"]:
-                address = sensor["ip"]
-                result = subprocess.run(
-                    ["ping", "-n", "-c", "1", "-W", "1", address],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    timeout=2, check=False,
-                )
-                if result.returncode == 0:
+            addresses[model] = [sensor["ip"] for sensor in config["lidar_configs"]]
+
+        # Allow the sensor and Ethernet link to come up after vessel launch.
+        for _ in range(5):
+            for model, candidates in addresses.items():
+                address = responding_address(candidates)
+                if address is not None:
                     responders[model] = address
-                    break
+            if responders:
+                break
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         logger.warning(f"LiDAR auto detection failed ({exc}). Set lidar_model explicitly.")
         return None
