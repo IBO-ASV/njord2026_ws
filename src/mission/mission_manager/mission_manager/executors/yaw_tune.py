@@ -1,0 +1,46 @@
+"""Own one yaw tuner for the lifetime of its mission."""
+import time
+
+from control_manager.yaw_autotuner import YawTuner
+from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
+
+from .base import ExecutionResult, ExecutorStatus
+
+
+class YawTuneExecutor:
+    def __init__(self, ros_executor, execution_id, complete):
+        self.node = YawTuner(mission_owned=True)
+        self.ros_executor = ros_executor
+        self.ros_executor.add_node(self.node)
+        self.execution_id = execution_id
+        self.complete = complete
+        self.deadline = time.monotonic() + 10.0
+
+    def poll(self):
+        message = self.node.message
+        if message == 'IDLE':
+            response = self.node.start(None, Trigger.Response())
+            if not response.success and time.monotonic() >= self.deadline:
+                self.finish(ExecutorStatus.REJECTED, response.message)
+        elif message.startswith('COMPLETE '):
+            self.finish(ExecutorStatus.SUCCEEDED, message)
+        elif message.startswith('STOPPED'):
+            self.finish(ExecutorStatus.REJECTED, message)
+
+    def finish(self, status, message):
+        self.cleanup(self.execution_id)
+        self.complete(ExecutionResult(status, message))
+
+    def cancel(self, execution_id):
+        if execution_id == self.execution_id and self.node is not None:
+            self.finish(ExecutorStatus.CANCELED, 'yaw tuning canceled')
+
+    def cleanup(self, execution_id):
+        if execution_id == self.execution_id and self.node is not None:
+            self.node.end('STOPPED')
+            self.node.hold = False
+            self.node.active.publish(Bool(data=False))
+            self.ros_executor.remove_node(self.node)
+            self.node.destroy_node()
+            self.node = None

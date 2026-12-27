@@ -40,6 +40,7 @@ from .executors import (
     Task4CompositeExecutor,
     WaypointSequenceExecutor,
 )
+from .executors.yaw_tune import YawTuneExecutor
 from .state_machine import MissionState, MissionStateMachine, ResultCode, StartRequest
 from .task_registry import (
     RUNTIME_READINESS_FEATURES,
@@ -421,6 +422,15 @@ class MissionManager(Node):
             return self._reject_started(decision.execution_id, ResultCode.REJECTED, "task does not support AUTO")
         if request.dry_run and not task.supports_dry_run:
             return self._reject_started(decision.execution_id, ResultCode.REJECTED, "task does not support dry run")
+        if task.executor == "yaw_tune":
+            if not request.dry_run and not request.request_auto_mode:
+                return self._reject_started(decision.execution_id, ResultCode.REJECTED, "yaw tuning requires AUTO")
+            if request.dry_run:
+                self._machine.transition(MissionState.CONFIGURING, execution_id=decision.execution_id,
+                                         stage="validate", message="validating yaw tuning task")
+                self._complete(decision.execution_id, ResultCode.SUCCEEDED, "yaw tuning registration validated")
+                return decision
+            return self._finish_configure_route(decision, task, Route("map", (), {}, (), {}), request)
         active_profile = self._active_nav2_profile
         if (not request.dry_run and task.task_id != "return_home" and (
             task.nav2_profile != active_profile
@@ -809,7 +819,13 @@ class MissionManager(Node):
         self._navigation.set_feedback_callback(
             self._on_task1_navigation_feedback if task.features.get("cardinal_walls") is True else None
         )
-        if task.executor == "waypoint_sequence":
+        if task.executor == "yaw_tune":
+            try:
+                executor = YawTuneExecutor(self.executor, execution_id, self._executor_complete(execution_id))
+            except Exception as exc:
+                self._complete(execution_id, ResultCode.CONFIGURATION_FAILED, str(exc))
+                return
+        elif task.executor == "waypoint_sequence":
             executor = WaypointSequenceExecutor(self._navigation)
             executor.start(execution_id, self._active_route, self._feedback_update(execution_id),
                            self._executor_complete(execution_id))
@@ -1147,6 +1163,8 @@ class MissionManager(Node):
     def _complete(self, execution_id: str, code: ResultCode, message: str) -> None:
         if not self._machine.finish(execution_id, code, message):
             return
+        if self._active_task and self._active_task.executor == "yaw_tune":
+            self._request_manual_mode(execution_id)
         self._action_results[execution_id] = (code, message)
         self._pending_start = None
         self._pending_coordinate_projection = None
@@ -1192,6 +1210,8 @@ class MissionManager(Node):
 
     def _tick(self) -> None:
         with self._lock:
+            if isinstance(self._active_executor, YawTuneExecutor):
+                self._active_executor.poll()
             self._action_tick.set_result(None)
             self._action_tick = Future()
             snapshot = self._machine.snapshot

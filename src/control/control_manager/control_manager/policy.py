@@ -109,7 +109,7 @@ def load_policy(path: Path) -> ControlPolicy:
     if set(root) != {"control_policy"}:
         raise PolicyError("policy root must contain only 'control_policy'")
     policy = _mapping(root["control_policy"], "control_policy")
-    if set(policy) != {"common", "task1", "task2", "task3", "return_home", "health_signals"}:
+    if set(policy) - {"yaw_tune"} != {"common", "task1", "task2", "task3", "return_home", "health_signals"}:
         raise PolicyError(
             "control_policy must contain exactly common, task1, task2, task3, return_home, and health_signals"
         )
@@ -146,7 +146,7 @@ def load_policy(path: Path) -> ControlPolicy:
     tasks = {
         name: _bools(_mapping(policy[name], f"control_policy.{name}"), TASK_POLICY_REQUIREMENTS,
                      f"control_policy.{name}")
-        for name in ("task1", "task2", "task3", "return_home")
+        for name in ("task1", "task2", "task3", "return_home", "yaw_tune") if name in policy
     }
     return ControlPolicy(common, tasks, float(timeout), signal_set)
 
