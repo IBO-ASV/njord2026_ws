@@ -177,7 +177,7 @@ velocity_smoother:
     feedback: "OPEN_LOOP"
     max_velocity: [1.0, 0.0, 1.0]
     min_velocity: [-1.0, 0.0, -1.0]
-    max_accel: [2.0, 0.0, 2.0]
+    max_accel: [1.5, 0.0, 2.0]
     max_decel: [-2.0, 0.0, -2.0]
     odom_topic: "/odometry/filtered/local"
     odom_duration: 0.1
