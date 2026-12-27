@@ -54,3 +54,21 @@ def test_second_nav_publisher_blocks_trial():
     node.count_publishers = lambda topic: 2 if topic == '/cmd_vel_nav' else 1
     with pytest.raises(ValueError, match='/cmd_vel_nav'):
         node.check()
+
+
+def test_verification_requires_settled_unwrapped_target():
+    n = YawTuner.__new__(YawTuner)
+    n.index = 4
+    n.phase_at = 0.
+    n.settled_since = None
+    n.gains = (1.,)
+    n.rate = 0.
+    n.active, n.command, n.end, n.get_logger = Mock(), Mock(), Mock(), Mock()
+    n.turn = 0.
+    n.verify_step(1.)
+    assert n.command.publish.call_args.args[0].angular.z == .5
+    n.turn = math.radians(357)
+    n.verify_step(2.)
+    n.end.assert_not_called()
+    n.verify_step(3.1)
+    n.end.assert_called_once_with('COMPLETE angle verification')

@@ -25,6 +25,8 @@ class YawTuner(Node):
     gains = (0.25, 0.5, 1.0, 2.0)
     steps = tuple(map(math.radians, (15, -15, 0)))
     duration = 8.0
+    verify_large_angles = False
+    verification_targets = (60, -60, 120, 180, 360)
 
     def __init__(self, *, mission_owned=False):
         super().__init__('yaw_autotuner', use_global_arguments=not mission_owned)
@@ -113,6 +115,31 @@ class YawTuner(Node):
         res.success = True
         return res
 
+    def verify_step(self, now):
+        target = self.verification_targets[self.index]
+        error = math.radians(target) - self.turn
+        previous = self.verification_targets[self.index-1] if self.index else 0
+        if now-self.phase_at > 10 + 3*abs(math.radians(target-previous))/.5:
+            raise ValueError(f'target {target} timed out at {math.degrees(self.turn):.2f} deg')
+        if abs(error) <= math.radians(5) and abs(self.rate) <= .1:
+            if self.settled_since is None:
+                self.settled_since = now
+            if now-self.settled_since >= 1.0:
+                self.get_logger().info(f'Yaw verified target={target} angle={math.degrees(self.turn):.2f} rate={self.rate:.4f}')
+                self.index += 1
+                self.phase_at = now
+                self.settled_since = None
+                if self.index == len(self.verification_targets):
+                    self.end('COMPLETE angle verification')
+                return
+        else:
+            self.settled_since = None
+        cmd = Twist()
+        cmd.angular.z = max(-.5, min(.5, self.gains[0]*error))
+        self.active.publish(Bool(data=True))
+        self.command.publish(cmd)
+        self.message = f'RUNNING gain={self.gains[0]} target_deg={target}'
+
     def tick(self):
         now = time.monotonic()
         try:
@@ -130,6 +157,7 @@ class YawTuner(Node):
                         raise ValueError('start at rest')
                     self.turn = self.score = 0.
                     self.index = 0
+                    self.settled_since = None
                     self.scores = []
                     self.tracked = True
                     self.phase_at = self.last = now
@@ -145,6 +173,10 @@ class YawTuner(Node):
                 self.previous, self.last = yaw, now
                 if abs(self.turn) >= math.tau:
                     raise ValueError('360 degree travel limit')
+                if self.verify_large_angles:
+                    self.verify_step(now)
+                    self.status.publish(String(data=self.message))
+                    return
                 candidate, phase = divmod(self.index,len(self.steps))
                 gain = self.gains[candidate]
                 error = self.steps[phase]-self.turn

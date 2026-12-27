@@ -189,6 +189,7 @@ class MissionManager(Node):
     def __init__(self) -> None:
         super().__init__("mission_manager")
         self.declare_parameter("yaw_trial_heading_kp", 0.0)
+        self.declare_parameter("yaw_verify_large_angles", False)
         self.declare_parameter("registry_file", "")
         self.declare_parameter("active_nav2_profile", "")
         self.declare_parameter("auto_permission_timeout_sec", 30.0)
@@ -825,6 +826,7 @@ class MissionManager(Node):
                 executor = YawTuneExecutor(
                     self.executor, execution_id, self._executor_complete(execution_id),
                     self.get_parameter("yaw_trial_heading_kp").value,
+                    self.get_parameter("yaw_verify_large_angles").value,
                 )
             except Exception as exc:
                 self._complete(execution_id, ResultCode.CONFIGURATION_FAILED, str(exc))
