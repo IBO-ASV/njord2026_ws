@@ -8,8 +8,8 @@
 namespace {
 
 constexpr uint8_t kPwmResolutionBits = 12;
-constexpr uint32_t kPwmFrequencyHz = 50;
-constexpr uint32_t kPwmPeriodUs = 20000;
+constexpr uint32_t kPwmFrequencyHz = 200;
+constexpr uint32_t kPwmPeriodUs = 1000000U / kPwmFrequencyHz;
 constexpr uint16_t kEscCenterUs = 1500;
 constexpr uint32_t kCommandTimeoutMs = 1000;
 constexpr unsigned long kSerialBaudRate = 115200;
