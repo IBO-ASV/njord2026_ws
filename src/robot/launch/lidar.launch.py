@@ -1,12 +1,16 @@
 # Livox LiDAR 起動。config の canonical は robot/config/livox/。
 # vendored の config/launch は bringup では未使用。
+import asyncio
 import json
 from pathlib import Path
 import subprocess
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import (
+    DeclareLaunchArgument, GroupAction, OpaqueCoroutine, OpaqueFunction, RegisterEventHandler,
+)
+from launch.event_handlers import OnExecutionComplete
 from launch.logging import get_logger
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import ComposableNodeContainer
@@ -32,39 +36,48 @@ LIDAR_MODEL_TO_CONFIG_FILE = {
 
 def responding_address(addresses):
     for address in addresses:
-        result = subprocess.run(
-            ["ping", "-n", "-c", "1", "-W", "1", address],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=2, check=False,
-        )
+        try:
+            result = subprocess.run(
+                ["ping", "-n", "-c", "1", "-W", "1", address],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=2, check=False,
+            )
+        except subprocess.TimeoutExpired:
+            continue
         if result.returncode == 0:
             return address
     return None
 
 
-def detect_lidar_model(config_directory):
-    logger = get_logger("livox")
+def probe_lidar_models(addresses):
     responders = {}
+    for model, candidates in addresses.items():
+        address = responding_address(candidates)
+        if address is not None:
+            responders[model] = address
+    return responders
+
+
+async def detect_lidar_model(config_directory):
+    logger = get_logger("livox")
     try:
         addresses = {}
         for model, filename in LIDAR_MODEL_TO_CONFIG_FILE.items():
             config = json.loads((config_directory / filename).read_text())
             addresses[model] = [sensor["ip"] for sensor in config["lidar_configs"]]
 
-        # Allow the sensor and Ethernet link to come up after vessel launch.
-        for _ in range(5):
-            for model, candidates in addresses.items():
-                address = responding_address(candidates)
-                if address is not None:
-                    responders[model] = address
-            if responders:
-                break
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+        responders = await asyncio.to_thread(probe_lidar_models, addresses)
+        if not responders:
+            logger.info("Waiting for a Livox sensor to respond to ping.")
+        while not responders:
+            await asyncio.sleep(2)
+            responders = await asyncio.to_thread(probe_lidar_models, addresses)
+    except (OSError, ValueError, KeyError) as exc:
         logger.warning(f"LiDAR auto detection failed ({exc}). Set lidar_model explicitly.")
         return None
 
     if len(responders) != 1:
-        response = ", ".join(f"{model} ({ip})" for model, ip in responders.items()) or "none"
+        response = ", ".join(f"{model} ({ip})" for model, ip in responders.items())
         logger.warning(f"LiDAR auto detection requires one matching model; ping replies: {response}. "
                        "Set lidar_model:=mid360 or lidar_model:=mid360s.")
         return None
@@ -73,14 +86,39 @@ def detect_lidar_model(config_directory):
     return model
 
 
-def launch_setup(context, *args, **kwargs):
-    lidar_model = LaunchConfiguration("lidar_model").perform(context)
+def wait_for_lidar(context):
+    config_directory = Path(get_package_share_directory("robot")) / "config" / "livox"
+    launch_configurations = context.launch_configurations.copy()
+    selected_model = None
+
+    async def detect():
+        nonlocal selected_model
+        selected_model = await detect_lidar_model(config_directory)
+
+    def start_driver(event, launch_context):
+        if launch_context.is_shutdown or selected_model is None:
+            return []
+        # The including launch may have popped its scoped arguments while ping was running.
+        return [GroupAction(
+            launch_configurations=launch_configurations,
+            actions=[OpaqueFunction(function=launch_setup, kwargs={"lidar_model": selected_model})],
+        )]
+
+    probe = OpaqueCoroutine(coroutine=detect, ignore_context=True)
+    return [
+        RegisterEventHandler(OnExecutionComplete(
+            target_action=probe, on_completion=start_driver, handle_once=True,
+        )),
+        probe,
+    ]
+
+
+def launch_setup(context, *, lidar_model=None):
+    if lidar_model is None:
+        lidar_model = LaunchConfiguration("lidar_model").perform(context)
     lidar_source = LaunchConfiguration("lidar_source").perform(context).lower()
     if lidar_model == "auto" and lidar_source == "driver":
-        config_directory = Path(get_package_share_directory("robot")) / "config" / "livox"
-        lidar_model = detect_lidar_model(config_directory)
-        if lidar_model is None:
-            return []
+        return wait_for_lidar(context)
     enable_buoy_detection = (
         LaunchConfiguration("enable_buoy_detection").perform(context).lower()
         in ("true", "1", "yes", "on")
