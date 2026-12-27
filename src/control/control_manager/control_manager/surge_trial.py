@@ -20,7 +20,9 @@ class SurgeTrial(YawTuner):
 
     # Siota survey: pool +Y bears 26.932 degrees clockwise from true north.
     pool_y_heading = math.radians(90. - 26.932)
-    targets = (1., 0., 2., 0., 4., 0., 8., 0., 16., 0.)
+    targets = (1., 0., 2., 0., 4., 0., 8., 0.)
+    final_pool_y = (1., 24., 1.)
+    leg_start_y = None
     pool_fix = None
     position_sigma = math.inf
     fix_at = pool_at = -math.inf
@@ -103,22 +105,37 @@ class SurgeTrial(YawTuner):
             dx, dy = x-ox, y-oy
             along = dx*math.cos(axis) + dy*math.sin(axis)
             cross = -dx*math.sin(axis) + dy*math.cos(axis)
-            target = self.targets[self.index]
-            leg = target or self.targets[self.index-1]
-            error = target-along
+            absolute = self.index >= len(self.targets)
+            if absolute:
+                # Check the entire final course before moving to its starting endpoint.
+                self.check_course(now, 0.)
+                position = self.pool_fix[1]
+                if self.leg_start_y is None:
+                    for endpoint in self.final_pool_y:
+                        self.check_course(now, endpoint-position)
+                    self.leg_start_y = position
+                target = self.final_pool_y[self.index-len(self.targets)]
+                start = self.leg_start_y
+            else:
+                position = along
+                target = self.targets[self.index]
+                start = self.targets[self.index-1] if self.index else 0.
+            leg = abs(target-start)
+            error = target-position
             self.check_course(now, error)
             if abs(cross) > .40 or abs(yaw_error) > math.radians(20):
                 raise ValueError(f'cross-track or heading limit: y={cross:.3f} m')
-            if not -.35 <= along <= leg+.35 or math.hypot(vx,vy) > .45 or now-self.phase_at > 20+leg/.1:
+            if not min(start,target)-.35 <= position <= max(start,target)+.35 or math.hypot(vx,vy) > .45 or now-self.phase_at > 20+leg/.1:
                 raise ValueError(f'distance, speed or time limit: x={along:.3f} m')
             if abs(error) <= .05 and abs(cross) <= .10 and abs(yaw_error) <= math.radians(5) and math.hypot(vx,vy) <= .05:
                 if self.settled_since is None:
                     self.settled_since = now
                 if now-self.settled_since >= 1.:
-                    self.get_logger().info(f'Pool +Y verified target={target:.2f} x={along:.3f} y={cross:.3f} heading_error={math.degrees(yaw_error):.2f}')
+                    self.get_logger().info(f'Pool +Y verified target={target:.2f} x={position:.3f} absolute={absolute} y={cross:.3f} heading_error={math.degrees(yaw_error):.2f}')
+                    self.leg_start_y = None
                     self.index += 1
                     self.phase_at, self.settled_since = now, None
-                    if self.index == len(self.targets):
+                    if self.index == len(self.targets) + len(self.final_pool_y):
                         self.end('COMPLETE pool +Y position trial')
                     return
             else:
@@ -127,6 +144,6 @@ class SurgeTrial(YawTuner):
             scale = max(1., math.hypot(error,cross)/.2)
             cmd.linear.x = (error*math.cos(yaw_error)+cross*math.sin(yaw_error))/scale
             cmd.linear.y = (error*math.sin(yaw_error)-cross*math.cos(yaw_error))/scale
-            self.message = f'RUNNING target_m={target:.2f} x={along:.3f} y={cross:.3f} vx={vx:.3f} heading_error={math.degrees(yaw_error):.2f}'
+            self.message = f'RUNNING target_m={target:.2f} x={along:.3f} y={cross:.3f} vx={vx:.3f} heading_error={math.degrees(yaw_error):.2f} absolute={int(absolute)} position={position:.3f}'
         self.command.publish(cmd)
         self.active.publish(Bool(data=True))

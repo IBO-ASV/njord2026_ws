@@ -12,6 +12,7 @@ def test_forward_and_return_in_initial_body_frame():
     n.heading = lambda: math.radians(63.068)
     n.rate = 0.
     def sample(t, x, y):
+        n.pool_fix = (6., 10.+y-4.)
         n.map_heading_at = t
         n.sample_at, n.sample = t, (x, y, math.pi/2, 0., 0.)
         n.verify_step(t)
@@ -29,7 +30,7 @@ def test_forward_and_return_in_initial_body_frame():
     sample(8., 3., 4.)
     sample(9.1, 3., 4.)
     assert n.index == 2
-    for i,target in enumerate((2., 0., 4., 0., 8., 0., 16., 0.)):
+    for i,target in enumerate((2., 0., 4., 0., 8., 0., -9., 14., -9.)):
         sample(11.+2*i, 3., 4.+target)
         sample(12.1+2*i, 3., 4.+target)
     n.end.assert_called_once_with('COMPLETE pool +Y position trial')
@@ -57,3 +58,18 @@ def test_long_leg_would_cross_far_pool_wall():
     n.check_course(1., 8.)
     with pytest.raises(ValueError, match='pool clearance'):
         n.check_course(1., 16.)
+
+
+def test_final_absolute_course_is_rejected_before_repositioning():
+    n = SurgeTrial.__new__(SurgeTrial)
+    n.origin = (0., 0., math.pi/2)
+    n.sample = (0., 0., math.pi/2, 0., 0.)
+    n.pool_fix = (6., 6.)
+    n.pool_at = n.fix_at = n.map_heading_at = n.sample_at = 1.
+    n.position_sigma = 1.5
+    n.heading = lambda: n.pool_y_heading
+    n.index = len(n.targets)
+    n.command = Mock()
+    with pytest.raises(ValueError, match='pool clearance'):
+        n.verify_step(1.)
+    n.command.publish.assert_not_called()
