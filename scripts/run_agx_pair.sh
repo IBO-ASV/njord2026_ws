@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Start the AGX vessel or Ground PC with matching DDS/service transport.
 set -eo pipefail
-case "${1:-}" in
+role=${1:-}
+case "$role" in
   vessel) launch_file=agx_bringup.launch.py; domain=126 ;;
   ground) launch_file=ground_pc.launch.py; domain=126 ;;
   *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--rmw cyclonedds|fastdds] [launch arguments...]' >&2; exit 64 ;;
@@ -23,23 +24,21 @@ if [[ "$rmw" == fastdds ]]; then
   unset CYCLONEDDS_URI FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE RMW_FASTRTPS_USE_QOS_FROM_XML
 else
   export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-  if [[ "$launch_file" == ground_pc.launch.py ]]; then
-    if [[ -n "${NJORD_GROUND_CYCLONEDDS_URI:-}" ]]; then
-      export CYCLONEDDS_URI="$NJORD_GROUND_CYCLONEDDS_URI"
-    else
-      # The AGX/Ground direct link uses 10.42.0.0/24 (vessel is .233).
-      # Route lookup keeps this independent of Wi-Fi, LiDAR, and VPN NICs.
-      agx_address="${NJORD_AGX_ADDRESS:-10.42.0.233}"
-      ground_address=$(ip -4 route get "$agx_address" | awk '{for (i=1;i<NF;i++) if ($i=="src") {print $(i+1); exit}}')
-      if [[ ! "$ground_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        echo "Cannot select DDS interface for $agx_address; set NJORD_GROUND_CYCLONEDDS_URI explicitly." >&2
-        exit 1
-      fi
-      export CYCLONEDDS_URI="<CycloneDDS><Domain Id=\"any\"><General><Interfaces><NetworkInterface address=\"${ground_address}\" /></Interfaces><AllowMulticast>spdp</AllowMulticast></General><Discovery><ParticipantIndex>auto</ParticipantIndex><MaxAutoParticipantIndex>120</MaxAutoParticipantIndex></Discovery></Domain></CycloneDDS>"
-      echo "Ground DDS interface address: $ground_address (route to $agx_address)" >&2
-    fi
+  if [[ "$role" == ground && -n "${NJORD_GROUND_CYCLONEDDS_URI:-}" ]]; then
+    export CYCLONEDDS_URI="$NJORD_GROUND_CYCLONEDDS_URI"
   else
-    export CYCLONEDDS_URI="${workspace}/src/robot/config/cyclonedds_agx_direct.xml"
+    case "$role" in
+      vessel) peer_address=${NJORD_GROUND_ADDRESS:-192.168.1.1} ;;
+      ground) peer_address=${NJORD_AGX_ADDRESS:-192.168.1.233} ;;
+    esac
+    # Route lookup separates the shore link from LiDAR Ethernet, even on the same subnet.
+    if ! local_address=$(ip -4 route get "$peer_address" | awk '{for (i=1;i<NF;i++) if ($i=="src") {print $(i+1); exit}}') ||
+      [[ ! "$local_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      echo "Cannot select $role DDS interface for $peer_address. Check the IPv4 route to the peer." >&2
+      exit 1
+    fi
+    export CYCLONEDDS_URI="<CycloneDDS><Domain Id=\"any\"><General><Interfaces><NetworkInterface address=\"${local_address}\" /></Interfaces><AllowMulticast>spdp</AllowMulticast></General><Discovery><ParticipantIndex>auto</ParticipantIndex><MaxAutoParticipantIndex>120</MaxAutoParticipantIndex></Discovery></Domain></CycloneDDS>"
+    echo "$role DDS interface address: $local_address (route to $peer_address)" >&2
   fi
 fi
 export ROS_DOMAIN_ID="${domain}"

@@ -19,12 +19,17 @@ Start the receiver first, once per host:
 
 The helper sets the ROS environment before starting `ros2 launch` so component
 loading and launch-time service clients use the same transport. Both roles use
-ROS domain 126 and CycloneDDS by default on the direct `10.42.0.0/24` network.
-Ground chooses the interface from its route to `10.42.0.233`. Set
-`NJORD_AGX_ADDRESS` to override the route target, or set
-`NJORD_GROUND_CYCLONEDDS_URI` to supply a Ground DDS profile. Use
+ROS domain 126 and CycloneDDS by default on IBO_net. Each role chooses its
+interface from its route to the other host. Ground defaults to
+`NJORD_AGX_ADDRESS=192.168.1.233`; vessel defaults to
+`NJORD_GROUND_ADDRESS=192.168.1.1`. Set these variables to use another network,
+or set `NJORD_GROUND_CYCLONEDDS_URI` to supply a Ground DDS profile. Use
 `--rmw fastdds` immediately after the role on both hosts to select Fast DDS.
 The helper defaults to sending joystick and heartbeat over DDS.
+
+The Livox Ethernet network also uses `192.168.1.0/24`. Keep the route to the
+installed sensor on its Ethernet port. On this AGX,
+`ip -4 route get 192.168.1.151` should select `dev end0 src 192.168.1.5`.
 
 Vessel bringup enables Livox by default. It pings the configured addresses and
 selects MID‑360 at `192.168.1.151` or MID‑360S at `192.168.1.114` when exactly
@@ -34,14 +39,14 @@ model replies. If both reply, bringup logs a warning and skips the LiDAR
 driver. Use `lidar_model:=mid360` or `lidar_model:=mid360s` to bypass the probe,
 or `enable_mid360:=false` to disable LiDAR.
 
-The vessel starts Foxglove Bridge at `ws://10.42.0.233:8765`. Pass
+The vessel starts Foxglove Bridge at `ws://192.168.1.233:8765`. Pass
 `foxglove_address:=<bind-address>` or `foxglove_port:=<port>` to the vessel
 command to change the listener. Pass `enable_foxglove_bridge:=false` to disable it.
 
 When ZED 2i is detected at launch, the vessel sends its front video by JPEG-RTP
-to Ground PC at `10.42.0.1:5600` over UDP. The Ground PC receives it on
-`/ground_video/image/compressed`. If Ground PC uses a different IP, pass
-`ground_video_host:=<ground-ip>` to the vessel command.
+to Ground PC at `192.168.1.1:5600` over UDP. The Ground PC receives it on
+`/ground_video/image/compressed`. The video destination follows
+`NJORD_GROUND_ADDRESS` and can be overridden with `ground_video_host:=<ground-ip>`.
 
 The vessel wiring puts MAIN at Y = +100 mm and SUB at Y = −100 mm relative to
 `zikoiti_base`. The default UM982 heading baseline correction is −90°.

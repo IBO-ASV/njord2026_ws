@@ -36,7 +36,7 @@ def generate_launch_description():
         'enable_sbus': 'false',  # no SBUS XIAO is attached to this AGX
         'enable_back_cam': 'false', 'enable_nav2': 'false',
         'enable_critical_link': 'true',
-        'ground_video_host': '10.42.0.1',
+        'ground_video_host': EnvironmentVariable('NJORD_GROUND_ADDRESS', default_value='192.168.1.1'),
         'camera_resolution':'VGA', 'camera_fps':'15',
         'enable_gpu_perception': PythonExpression(["'true' if '",cfg('task'),"' == 'task1' else 'false'"]),
     }

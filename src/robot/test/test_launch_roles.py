@@ -825,7 +825,7 @@ def test_zenoh_defaults_and_agx_critical_link_use_their_configured_networks():
 
     agx = (root / "src" / "robot" / "launch" / "agx_bringup.launch.py").read_text()
     assert "'sensor_lan|192.168.1.5|45100'" in agx
-    assert "'ground_video_host': '10.42.0.1'" in agx
+    assert "'ground_video_host': EnvironmentVariable('NJORD_GROUND_ADDRESS', default_value='192.168.1.1')" in agx
 
 
 def test_ground_zenoh_bridge_can_request_mission_manager_tasks():

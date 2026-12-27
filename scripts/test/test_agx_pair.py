@@ -13,8 +13,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.skipif(not Path('/opt/ros/jazzy/setup.bash').exists(), reason='ROS Jazzy required')
-@pytest.mark.parametrize('role,override', [('ground', False), ('ground', True), ('vessel', False)])
-def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, override):
+@pytest.mark.parametrize('role,override,legacy_network', [
+    ('ground', False, False), ('ground', True, False), ('vessel', False, False),
+    ('ground', False, True), ('vessel', False, True),
+])
+def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, override, legacy_network):
     scripts = tmp_path / 'scripts'
     scripts.mkdir(parents=True)
     helper = scripts / 'run_agx_pair.sh'
@@ -22,8 +25,12 @@ def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, ove
     (tmp_path / 'install').mkdir()
     (tmp_path / 'install/setup.bash').write_text('export PATH="' + str(tmp_path / 'bin') + ':$PATH"\n')
     (tmp_path / 'bin').mkdir()
+    subnet = '10.42.0' if legacy_network else '192.168.1'
+    peer, local = (('1', '233') if role == 'vessel' else ('233', '1'))
     ip = tmp_path / 'bin/ip'
-    ip.write_text('#!/bin/sh\n[ "$4" = "10.42.0.233" ] || exit 1\necho "10.42.0.233 dev ops_lan src 10.42.0.1 uid 1000"\n')
+    ip.write_text(
+        f'#!/bin/sh\n[ "$4" = "{subnet}.{peer}" ] || exit 1\n'
+        f'echo "{subnet}.{peer} dev ops_lan src {subnet}.{local} uid 1000"\n')
     ip.chmod(0o755)
     ros2 = tmp_path / 'bin/ros2'
     ros2.write_text('#!/usr/bin/python3\nimport os,sys,json\nprint(json.dumps({"args":sys.argv[1:],"dds":os.environ.get("CYCLONEDDS_URI"),"domain":os.environ["ROS_DOMAIN_ID"],"rmw":os.environ.get("RMW_IMPLEMENTATION"),"fast_profile":os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE")}))\n')
@@ -31,28 +38,29 @@ def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, ove
     env = dict(os.environ)
     env.pop('NJORD_GROUND_CYCLONEDDS_URI', None)
     env.pop('NJORD_AGX_ADDRESS', None)
+    env.pop('NJORD_GROUND_ADDRESS', None)
     env['CYCLONEDDS_URI'] = '/old/incorrect/interface.xml'
     if override:
         env['NJORD_GROUND_CYCLONEDDS_URI'] = '<CycloneDDS/>'
+    if legacy_network:
+        env['NJORD_AGX_ADDRESS'] = '10.42.0.233'
+        env['NJORD_GROUND_ADDRESS'] = '10.42.0.1'
     result = subprocess.run(['bash', str(helper), role], env=env, capture_output=True, text=True, check=True)
     data = json.loads(result.stdout)
     assert data['domain'] == '126'
     assert data['rmw'] == 'rmw_cyclonedds_cpp'
     assert 'enable_critical_link:=false' in data['args']
-    if role == 'ground':
-        assert data['args'][2] == 'ground_pc.launch.py'
-        if override:
-            assert data['dds'] == '<CycloneDDS/>'
-        else:
-            assert 'address="10.42.0.1"' in data['dds']
-            assert '<AllowMulticast>spdp</AllowMulticast>' in data['dds']
+    assert data['args'][2] == ('ground_pc.launch.py' if role == 'ground' else 'agx_bringup.launch.py')
+    if override:
+        assert data['dds'] == '<CycloneDDS/>'
     else:
-        assert data['dds'] == str(tmp_path / 'src/robot/config/cyclonedds_agx_direct.xml')
+        assert f'address="{subnet}.{local}"' in data['dds']
+        assert '<AllowMulticast>spdp</AllowMulticast>' in data['dds']
 
 
 def test_vessel_cyclonedds_profile_uses_direct_agx_ground_network():
     profile = (ROOT / 'src/robot/config/cyclonedds_agx_direct.xml').read_text()
-    assert 'address="10.42.0.0"' in profile
+    assert 'address="192.168.1.233"' in profile
     assert '<AllowMulticast>spdp</AllowMulticast>' in profile
 
 
