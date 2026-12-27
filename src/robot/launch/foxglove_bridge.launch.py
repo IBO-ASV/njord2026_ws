@@ -23,6 +23,8 @@ def generate_launch_description():
                         "port": ParameterValue(
                             LaunchConfiguration("foxglove_port"), value_type=int
                         ),
+                        # GLIM private TF repeats the public frame names with a different origin.
+                        "topic_whitelist": [r"^(?!/task2/glim/private_tf$).*$"],
                         "capabilities": ["services", "parameters", "connectionGraph"],
                     }
                 ],
