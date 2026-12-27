@@ -4,6 +4,21 @@ task1_follow_config:
   frame_id: map
   publish_rate_hz: 2.0
   waypoints:
+    - {id: 1, latitude: 35.50471778585, longitude: 139.68857236718, yaw: 1.1007387315, type: start, name: "WP1 (5, 5) +Y", tolerance_m: 0.5}
+    - {id: 2, latitude: 35.50474571642, longitude: 139.68862681051, yaw: 1.1007387315, type: turn, name: "WP2 (8, 10) +Y", tolerance_m: 0.5}
+    - {id: 3, latitude: 35.50479814123, longitude: 139.68862229207, yaw: 1.1007387315, type: turn, name: "WP3 (5, 15) +Y", tolerance_m: 0.5}
+    - {id: 4, latitude: 35.50482607179, longitude: 139.68867673540, yaw: -2.0408539221, type: goal, name: "WP4 (8, 20) -Y", tolerance_m: 0.5}
+  constraints:
+    follow_test: true
+    route_pattern: zigzag
+    cardinal_marker_detection: false
+    vision_halfway: false
+
+# Original wall-adjacent course retained for reference.
+task1_follow_original_config:
+  frame_id: map
+  publish_rate_hz: 2.0
+  waypoints:
     - {id: 1, latitude: 35.50470197318, longitude: 139.68851308943, yaw: 1.1007387315, type: start, name: "WP1 (1, 1) +Y", tolerance_m: 2.0}
     - {id: 2, latitude: 35.50471331587, longitude: 139.68865613333, yaw: 1.1007387315, type: turn, name: "WP2 (12, 8) +Y", tolerance_m: 2.0}
     - {id: 3, latitude: 35.50481447074, longitude: 139.68858298417, yaw: 1.1007387315, type: turn, name: "WP3 (1, 15) +Y", tolerance_m: 2.0}
