@@ -1,3 +1,4 @@
+#include "alert_lamp/lamp_health.hpp"
 #include "alert_lamp/alert_lamp_manager.hpp"
 
 #include <algorithm>
@@ -211,11 +212,7 @@ SystemStatus AlertLampManager::collectStatus(const rclcpp::Time & current) const
   }
 
   if (health_received_) {
-    status.critical_diagnostics = health_state_.summary_state ==
-      njord_interfaces::msg::HealthState::ERROR;
-    status.state_unknown = status.state_unknown ||
-      health_state_.summary_state == njord_interfaces::msg::HealthState::UNKNOWN ||
-      health_state_.summary_state == njord_interfaces::msg::HealthState::STALE;
+    status.critical_diagnostics = lampHealthFault(health_state_);
   }
   return status;
 }

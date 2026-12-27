@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "alert_lamp/lamp_health.hpp"
 
 #include "alert_lamp/status_evaluator.hpp"
 
@@ -45,4 +46,30 @@ TEST(AlertLampCommandMapping, GroundCommunicationLossUsesModeSpecificDualLamp)
     alert_lamp::AlertState::GROUND_COMMUNICATION_LOST, 0.1F, 0.1F, 0.05F, 0.5F, manual);
   EXPECT_EQ(manual_display.color, alert_lamp::LampColor::YELLOW_RED);
   EXPECT_EQ(manual_display.pattern, alert_lamp::LampPattern::SOLID);
+}
+
+TEST(AlertLampHealth, IgnoresOnlyBmsDataLossAndItsDriverHeartbeatConsequence)
+{
+  using Signal = njord_interfaces::msg::HealthSignal;
+  njord_interfaces::msg::HealthState h;
+  h.summary_state = Signal::ERROR;
+  EXPECT_TRUE(alert_lamp::lampHealthFault(h));
+  Signal bms, driver, gnss;
+  bms.name = "micon";
+  bms.state = Signal::ERROR;
+  bms.message = "publisher exists but no message received";
+  driver = bms;
+  driver.name = "driver_heartbeat";
+  gnss.name = "gnss";
+  gnss.state = Signal::OK;
+  h.signals = {bms, driver, gnss};
+  EXPECT_FALSE(alert_lamp::lampHealthFault(h));
+  h.signals[1].message = "no publishers";
+  EXPECT_TRUE(alert_lamp::lampHealthFault(h));
+  h.signals[1] = driver;
+  h.signals[2].state = Signal::STALE;
+  EXPECT_TRUE(alert_lamp::lampHealthFault(h));
+  h.signals = {bms, driver, gnss, driver};
+  h.signals.back().name = "autonomy_heartbeat";
+  EXPECT_TRUE(alert_lamp::lampHealthFault(h));
 }

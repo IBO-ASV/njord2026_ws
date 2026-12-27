@@ -69,7 +69,7 @@ alert_lamp_manager_node:
         priority: 100
         conditions:
           - "/control/state.emergency_stop == true"
-          - "/health/state.summary_state == ERROR"
+          - "health ERROR except missing BMS cells and the resulting driver heartbeat loss with healthy GNSS"
           - "any canonical input is missing, UNKNOWN, or STALE"
       ground_link_lost_auto:
         pattern: ground_link_lost_auto

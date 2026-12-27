@@ -76,6 +76,7 @@ if(BUILD_TESTING)
   ament_target_dependencies(test_heartbeat_monitor rclcpp)
   ament_add_gtest(test_alert_lamp_manager test/test_alert_lamp_manager.cpp)
   target_link_libraries(test_alert_lamp_manager alert_lamp_core)
+  ament_target_dependencies(test_alert_lamp_manager njord_interfaces)
 endif()
 
 ament_export_dependencies(rosidl_default_runtime)
