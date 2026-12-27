@@ -11,6 +11,7 @@ duplicated here.
 """
 
 import importlib.util
+import math
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -89,6 +90,7 @@ def generate_launch_description():
     um982_port = LaunchConfiguration("um982_port")
     um982_protocol = LaunchConfiguration("um982_protocol")
     enable_um982_rtk = LaunchConfiguration("enable_um982_rtk")
+    swap_gnss_antennas = LaunchConfiguration("swap_gnss_antennas")
     enable_spatial = LaunchConfiguration("enable_spatial")
     um982_feedback_mode = LaunchConfiguration("um982_feedback_mode")
     enable_um982 = LaunchConfiguration("enable_um982")
@@ -166,6 +168,7 @@ def generate_launch_description():
             "enable_navsat_transform": "true",
             "enable_diagnostics": enable_diagnostics,
             "use_sim_time": use_sim_time,
+            "swap_gnss_antennas": swap_gnss_antennas,
         },
     )
 
@@ -177,6 +180,9 @@ def generate_launch_description():
             "uart_or_tcp": um982_protocol,
             "gnss_port": um982_port,
             "rtk_enable": enable_um982_rtk,
+            "heading_baseline_yaw_rad": PythonExpression([
+                f"{-math.pi / 2} if '", swap_gnss_antennas, f"' == 'true' else {math.pi / 2}",
+            ]),
             "ntrip_server": "osw-Stealth-14-AI-Studio-A1VGG.local",
             "ntrip_port": "2101",
             "ntrip_mountpoint": "RTCM3",
@@ -651,6 +657,7 @@ def generate_launch_description():
             DeclareLaunchArgument("imu_port", default_value="/dev/ttyUSB0"),
             DeclareLaunchArgument("imu_baud", default_value="9600"),
             DeclareLaunchArgument("enable_um982", default_value="true"),
+            DeclareLaunchArgument("swap_gnss_antennas", default_value="false", choices=["true", "false"]),
             DeclareLaunchArgument("enable_drogger_rzs", default_value="false"),
             DeclareLaunchArgument("enable_imu", default_value="false"),
             DeclareLaunchArgument("enable_feedback_filter", default_value="true"),

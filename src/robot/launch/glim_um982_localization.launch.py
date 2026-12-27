@@ -48,6 +48,7 @@ def generate_launch_description():
                     "feedback_frame_id": "map",
                     "feedback_child_frame_id": "base_link",
                     "heading_frame_id": "map",
+                    "heading_baseline_yaw_rad": "1.5707963267948966",
                 }.items(),
             )
         ],
@@ -80,7 +81,7 @@ def generate_launch_description():
         arguments=[
             "--x", "0.0", "--y", "0.0", "--z", "0.0",
             "--roll", "0.0", "--pitch", "0.0", "--yaw", "0.0",
-            "--frame-id", "base_link", "--child-frame-id", "um982_link",
+            "--frame-id", "gnss_link", "--child-frame-id", "um982_link",
         ],
     )
 

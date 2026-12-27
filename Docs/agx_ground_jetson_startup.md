@@ -30,6 +30,11 @@ The vessel starts Foxglove Bridge at `ws://10.42.0.233:8765`. Pass
 `foxglove_address:=<bind-address>` or `foxglove_port:=<port>` to the vessel
 command to change the listener. Pass `enable_foxglove_bridge:=false` to disable it.
 
+The default GNSS layout, relative to `zikoiti_base`, is MAIN at Y = −100 mm
+and SUB at Y = +100 mm. If the antenna cables are confirmed to be reversed,
+add `swap_gnss_antennas:=true` to the vessel command. This swaps the URDF
+antenna positions and the UM982 heading baseline correction together.
+
 ## October 13 startup record
 
 The historical check used Zenoh over Tailscale and a separate critical link.

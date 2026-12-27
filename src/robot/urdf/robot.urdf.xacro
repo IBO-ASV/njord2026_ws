@@ -10,22 +10,13 @@
   <xacro:property name="zikoiti_y" value="-0.30" />
   <xacro:property name="zikoiti_z" value="1.00" />
 
-  <!-- Existing sensor offsets below are specified in base_link coordinates. -->
-  <xacro:property name="lidar_x" value="0.5" />
-  <xacro:property name="lidar_y" value="0.0" />
-  <xacro:property name="lidar_z" value="0.8" />
+  <xacro:arg name="swap_gnss_antennas" default="false"/>
+  <xacro:property name="gnss_primary_y" value="${0.100 if '$(arg swap_gnss_antennas)' == 'true' else -0.100}"/>
 
+  <!-- Legacy standalone IMU position in base_link. -->
   <xacro:property name="imu_x" value="0.0" />
   <xacro:property name="imu_y" value="0.0" />
   <xacro:property name="imu_z" value="0.2" />
-
-  <xacro:property name="gnss1_x" value="-0.5" />
-  <xacro:property name="gnss1_y" value="0.4" />
-  <xacro:property name="gnss1_z" value="1.0" />
-
-  <xacro:property name="gnss2_x" value="0.5" />
-  <xacro:property name="gnss2_y" value="-0.4" />
-  <xacro:property name="gnss2_z" value="1.0" />
 
   <xacro:property name="thruster_front_x" value="0.1803" />
   <xacro:property name="thruster_rear_x" value="-0.1803" />
@@ -79,7 +70,7 @@
   <joint name="zed2i_left_camera_joint" type="fixed">
     <parent link="zikoiti_base"/>
     <child link="zed2i_left_camera_frame"/>
-    <origin xyz="${0.48 - zikoiti_x} ${0 - zikoiti_y} ${0.47 - zikoiti_z}" rpy="0 0 0"/>
+    <origin xyz="0.316 0 0" rpy="0 0 0"/>
   </joint>
 
   <!-- The right imager is 15 cm to starboard of the left imager. -->
@@ -115,9 +106,8 @@
   <joint name="lidar_joint" type="fixed">
     <parent link="zikoiti_base"/>
     <child link="livox_frame"/>
-    <!-- The MID-360 is mounted upside down: preserve its origin while
-         rotating its frame 180 degrees around the vehicle X axis. -->
-    <origin xyz="${lidar_x - zikoiti_x} ${lidar_y - zikoiti_y} ${lidar_z - zikoiti_z}" rpy="3.141592653589793 0 0"/>
+    <!-- Same MID-360 mount as the tri omni sensor platform. -->
+    <origin xyz="0.220 0 0.004" rpy="0 0.12217304764 0"/>
   </joint>
 
   <link name="imu_link">
@@ -160,7 +150,7 @@
   <joint name="gnss_joint" type="fixed">
     <parent link="zikoiti_base"/>
     <child link="gnss_link"/>
-    <origin xyz="${gnss1_x - zikoiti_x} ${gnss1_y - zikoiti_y} ${gnss1_z - zikoiti_z}" rpy="0 0 0"/>
+    <origin xyz="0 ${gnss_primary_y} 0" rpy="0 0 0"/>
   </joint>
 
   <link name="gnss_sub_link">
@@ -175,7 +165,7 @@
   <joint name="gnss_sub_joint" type="fixed">
     <parent link="zikoiti_base"/>
     <child link="gnss_sub_link"/>
-    <origin xyz="${gnss2_x - zikoiti_x} ${gnss2_y - zikoiti_y} ${gnss2_z - zikoiti_z}" rpy="0 0 0"/>
+    <origin xyz="0 ${-gnss_primary_y} 0" rpy="0 0 0"/>
   </joint>
 
   <xacro:thruster_link name="thruster_FR" x="${thruster_front_x}" y="${thruster_right_y}" z="${thruster_z}"/>

@@ -41,8 +41,7 @@
 	<joint name="lidar_joint" type="fixed">
 		<parent link="zikoiti_base"/>
 		<child link="livox_frame"/>
-		<!-- The MID-360 is mounted upside down: 180 degrees about X. -->
-		<origin rpy="3.141592653589793 0 0" xyz="0.20 0.30 -0.20"/>
+		<origin rpy="0 0.12217304764 0" xyz="0.220 0 0.004"/>
 	</joint>
 	<link name="imu_link">
 		<visual>
@@ -80,7 +79,7 @@
 	<joint name="gnss_joint" type="fixed">
 		<parent link="zikoiti_base"/>
 		<child link="gnss_link"/>
-		<origin rpy="0 0 0" xyz="-0.80 0.70 0"/>
+		<origin rpy="0 0 0" xyz="0 -0.100 0"/>
 	</joint>
 	<link name="gnss_sub_link">
 		<visual>
@@ -97,7 +96,7 @@
 	<joint name="gnss_sub_joint" type="fixed">
 		<parent link="zikoiti_base"/>
 		<child link="gnss_sub_link"/>
-		<origin rpy="0 0 0" xyz="-0.80 -0.10 0"/>
+		<origin rpy="0 0 0" xyz="0 0.100 0"/>
 	</joint>
 	<link name="thruster_FR">
 		<visual>

@@ -1,23 +1,25 @@
 """Convert GLIM IMU pose/world velocity into planar base-link odometry.
 
-For the workspace's existing base->livox extrinsic. Angular velocity is
-estimated from stamped base yaw because the installed GLIM publisher leaves
-angular twist zero. Assumed fallback covariance is for offline checks only.
+Angular velocity is estimated from stamped base yaw because the installed
+GLIM publisher leaves angular twist zero.
 """
 import math
 import numpy as np
 from .cloud_ops import quaternion_to_rotation_matrix
 
 
-def convert_state(position, quaternion, world_velocity, yaw_rate):
+_LEGACY_BASE_FROM_LIVOX = (np.array([0.5, 0.0, 0.8]), np.diag([1.0, -1.0, -1.0]))
+
+
+def convert_state(position, quaternion, world_velocity, yaw_rate,
+                  base_from_livox=_LEGACY_BASE_FROM_LIVOX):
     q = np.asarray(quaternion, dtype=float)
     q /= np.linalg.norm(q)
     rotation = quaternion_to_rotation_matrix(*q)
-    # base -> livox: translation (0.5, 0, 0.8), roll pi.
-    sensor_to_base_rotation = np.diag([1.0, -1.0, -1.0])
-    sensor_to_base_offset = -sensor_to_base_rotation @ np.array([0.5, 0.0, 0.8])
-    base_rotation = rotation @ sensor_to_base_rotation
-    lever_world = rotation @ sensor_to_base_offset
+    # Compose GLIM's world_from_livox with the inverse of the fixed mount.
+    mount_translation, mount_rotation = base_from_livox
+    base_rotation = rotation @ mount_rotation.T
+    lever_world = -base_rotation @ mount_translation
     base_position = np.asarray(position) + lever_world
     yaw = math.atan2(base_rotation[1, 0], base_rotation[0, 0])
     base_world_velocity = np.asarray(world_velocity) + np.cross([0, 0, yaw_rate], lever_world)
@@ -31,12 +33,19 @@ def main(args=None):
     import rclpy
     from rclpy.node import Node
     from rclpy.qos import qos_profile_sensor_data
+    from rclpy.time import Time
     from nav_msgs.msg import Odometry
+    from tf2_ros import Buffer, TransformException, TransformListener
 
     class Adapter(Node):
         def __init__(self):
             super().__init__('glim_base_odom_adapter')
             self.last = None
+            self.base_from_livox = _LEGACY_BASE_FROM_LIVOX
+            if self.declare_parameter('use_livox_mount_tf', False).value:
+                self.base_from_livox = None
+                self.tf_buffer = Buffer()
+                self.tf_listener = TransformListener(self.tf_buffer, self)
             self.pub = self.create_publisher(Odometry, '/glim_base/odom', 20)
             self.sub = self.create_subscription(Odometry, '/glim_ros/odom', self.callback, qos_profile_sensor_data)
 
@@ -48,7 +57,22 @@ def main(args=None):
             if not all(math.isfinite(x) for x in values) or sum(x*x for x in values[3:7]) < 1e-12:
                 return
             stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
-            position, yaw, _ = convert_state(values[:3], values[3:7], values[7:], 0.0)
+            if self.base_from_livox is None:
+                try:
+                    mount = self.tf_buffer.lookup_transform('base_link', 'livox_frame', Time())
+                except TransformException:
+                    self.get_logger().warning(
+                        'Waiting for the base_link to livox_frame mounting transform',
+                        throttle_duration_sec=5.0)
+                    return
+                t = mount.transform.translation
+                r = mount.transform.rotation
+                self.base_from_livox = (
+                    np.array([t.x, t.y, t.z]),
+                    quaternion_to_rotation_matrix(r.x, r.y, r.z, r.w),
+                )
+            _, yaw, _ = convert_state(
+                values[:3], values[3:7], values[7:], 0.0, self.base_from_livox)
             rate = 0.0
             if self.last is not None:
                 dt = stamp - self.last[0]
@@ -59,7 +83,8 @@ def main(args=None):
                     delta = math.atan2(math.sin(yaw-self.last[1]), math.cos(yaw-self.last[1]))
                     rate = delta/dt
             self.last = stamp, yaw
-            position, yaw, velocity = convert_state(values[:3], values[3:7], values[7:], rate)
+            position, yaw, velocity = convert_state(
+                values[:3], values[3:7], values[7:], rate, self.base_from_livox)
             out = Odometry()
             out.header = msg.header
             out.child_frame_id = 'base_link'

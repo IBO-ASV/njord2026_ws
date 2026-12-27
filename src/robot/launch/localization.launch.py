@@ -76,6 +76,8 @@ def generate_launch_description():
             FindExecutable(name="xacro"),
             " ",
             PathJoinSubstitution([robot_share, "urdf", "robot.urdf.xacro"]),
+            " swap_gnss_antennas:=",
+            LaunchConfiguration("swap_gnss_antennas"),
         ]
     )
 
@@ -152,7 +154,7 @@ def generate_launch_description():
         arguments=[
             "--x", "0.0", "--y", "0.0", "--z", "0.0",
             "--roll", "0.0", "--pitch", "0.0", "--yaw", "0.0",
-            "--frame-id", "base_link", "--child-frame-id", "um982_link",
+            "--frame-id", "gnss_link", "--child-frame-id", "um982_link",
         ],
     )
 
@@ -249,6 +251,7 @@ def generate_launch_description():
             enable_spatial_navsat_arg,
             use_glim_fb_arg,
             use_sim_time_arg,
+            DeclareLaunchArgument("swap_gnss_antennas", default_value="false", choices=["true", "false"]),
             robot_state_publisher,
             glim_node,
             spatial_navsat_transform_node,
