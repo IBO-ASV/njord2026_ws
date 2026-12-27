@@ -66,7 +66,7 @@ def generate_launch_description():
         SetEnvironmentVariable("ROS_AUTOMATIC_DISCOVERY_RANGE", "SUBNET"),
         SetEnvironmentVariable('ROS_DOMAIN_ID', '126'),
         *[DeclareLaunchArgument(key, default_value=value) for key,value in defaults.items()],
-        DeclareLaunchArgument('swap_gnss_antennas', default_value='false',
+        DeclareLaunchArgument('swap_gnss_antennas', default_value='true',
                               choices=['true', 'false']),
         include('robot', 'minipc_bringup.launch.py', core_args),
         include('robot', 'foxglove_bridge.launch.py', {

@@ -30,7 +30,7 @@ def generate_launch_description():
   DeclareLaunchArgument('use_sim_time',default_value='false'),
   DeclareLaunchArgument('enable_gnss_map',default_value='true'),
   DeclareLaunchArgument('glim_acc_scale',default_value='1.0'),
-  DeclareLaunchArgument('swap_gnss_antennas', default_value='false', choices=['true', 'false']),
+  DeclareLaunchArgument('swap_gnss_antennas', default_value='true', choices=['true', 'false']),
   include('localization.launch.py', {
    'use_sim_time': sim, 'enable_glim': 'false', 'enable_local_ekf': 'false',
    'enable_global_ekf': 'false', 'enable_navsat_transform': 'false', 'enable_diagnostics': 'false',

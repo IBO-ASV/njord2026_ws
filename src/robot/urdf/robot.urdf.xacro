@@ -10,7 +10,7 @@
   <xacro:property name="zikoiti_y" value="-0.30" />
   <xacro:property name="zikoiti_z" value="1.00" />
 
-  <xacro:arg name="swap_gnss_antennas" default="false"/>
+  <xacro:arg name="swap_gnss_antennas" default="true"/>
   <xacro:property name="gnss_primary_y" value="${0.100 if '$(arg swap_gnss_antennas)' == 'true' else -0.100}"/>
 
   <!-- Legacy standalone IMU position in base_link. -->

@@ -48,7 +48,7 @@ def generate_launch_description():
                     "feedback_frame_id": "map",
                     "feedback_child_frame_id": "base_link",
                     "heading_frame_id": "map",
-                    "heading_baseline_yaw_rad": "1.5707963267948966",
+                    "heading_baseline_yaw_rad": "-1.5707963267948966",
                 }.items(),
             )
         ],

@@ -657,7 +657,7 @@ def generate_launch_description():
             DeclareLaunchArgument("imu_port", default_value="/dev/ttyUSB0"),
             DeclareLaunchArgument("imu_baud", default_value="9600"),
             DeclareLaunchArgument("enable_um982", default_value="true"),
-            DeclareLaunchArgument("swap_gnss_antennas", default_value="false", choices=["true", "false"]),
+            DeclareLaunchArgument("swap_gnss_antennas", default_value="true", choices=["true", "false"]),
             DeclareLaunchArgument("enable_drogger_rzs", default_value="false"),
             DeclareLaunchArgument("enable_imu", default_value="false"),
             DeclareLaunchArgument("enable_feedback_filter", default_value="true"),

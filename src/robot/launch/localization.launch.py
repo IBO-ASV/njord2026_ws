@@ -251,7 +251,7 @@ def generate_launch_description():
             enable_spatial_navsat_arg,
             use_glim_fb_arg,
             use_sim_time_arg,
-            DeclareLaunchArgument("swap_gnss_antennas", default_value="false", choices=["true", "false"]),
+            DeclareLaunchArgument("swap_gnss_antennas", default_value="true", choices=["true", "false"]),
             robot_state_publisher,
             glim_node,
             spatial_navsat_transform_node,

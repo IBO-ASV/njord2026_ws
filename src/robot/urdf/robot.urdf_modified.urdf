@@ -79,7 +79,7 @@
 	<joint name="gnss_joint" type="fixed">
 		<parent link="zikoiti_base"/>
 		<child link="gnss_link"/>
-		<origin rpy="0 0 0" xyz="0 -0.100 0"/>
+		<origin rpy="0 0 0" xyz="0 0.100 0"/>
 	</joint>
 	<link name="gnss_sub_link">
 		<visual>
@@ -96,7 +96,7 @@
 	<joint name="gnss_sub_joint" type="fixed">
 		<parent link="zikoiti_base"/>
 		<child link="gnss_sub_link"/>
-		<origin rpy="0 0 0" xyz="0 0.100 0"/>
+		<origin rpy="0 0 0" xyz="0 -0.100 0"/>
 	</joint>
 	<link name="thruster_FR">
 		<visual>
