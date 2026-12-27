@@ -85,6 +85,8 @@ def _launch_nav2(context, pkg_robot):
             'collision_monitor.ros__parameters.livox.enabled':
                 LaunchConfiguration('enable_collision_monitor'),
         },
+        **({"value_rewrites": {"nav2_navfn_planner/NavfnPlanner": "nav2_navfn_planner::NavfnPlanner"}}
+           if os.environ.get("ROS_DISTRO") == "jazzy" else {}),
         convert_types=True,
     )
 
