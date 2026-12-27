@@ -26,6 +26,16 @@ tasks:
     nav2_profile: task1
     control_policy: task1
     features: {cardinal_walls: true}
+  task1_follow:
+    display_name: Siota pool zigzag
+    availability: experimental
+    executor: waypoint_sequence
+    route_package: waypoint_publisher
+    route: config/task1_follow_waypoints.yaml
+    route_key: task1_follow_config
+    frame_id: map
+    nav2_profile: task1
+    control_policy: task1
   task1_skip_1_1:
     display_name: Task 1 GPS smoke test
     availability: experimental
