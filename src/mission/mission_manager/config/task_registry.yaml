@@ -4,7 +4,7 @@ nav2_profiles: [task1, task2, task3]
 control_policies: [task1, task2, task3, return_home, yaw_tune]
 tasks:
   x_tune:
-    display_name: X position trial (0.5 m out and back)
+    display_name: North-facing X position trials (0.5 to 1.5 m)
     availability: experimental
     executor: x_tune
     frame_id: map
