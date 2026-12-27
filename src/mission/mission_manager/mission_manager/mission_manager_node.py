@@ -188,6 +188,7 @@ class MissionManager(Node):
 
     def __init__(self) -> None:
         super().__init__("mission_manager")
+        self.declare_parameter("pool_final_only", False)
         self.declare_parameter("yaw_trial_heading_kp", 0.0)
         self.declare_parameter("yaw_verify_large_angles", False)
         self.declare_parameter("registry_file", "")
@@ -828,6 +829,7 @@ class MissionManager(Node):
                     self.get_parameter("yaw_trial_heading_kp").value,
                     self.get_parameter("yaw_verify_large_angles").value and task.executor == "yaw_tune",
                     surge=task.executor == "x_tune",
+                    pool_final_only=self.get_parameter("pool_final_only").value,
                 )
             except Exception as exc:
                 self._complete(execution_id, ResultCode.CONFIGURATION_FAILED, str(exc))

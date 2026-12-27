@@ -21,7 +21,7 @@ class SurgeTrial(YawTuner):
     # Siota survey: pool +Y bears 26.932 degrees clockwise from true north.
     pool_y_heading = math.radians(90. - 26.932)
     targets = (1., 0., 2., 0., 4., 0., 8., 0.)
-    final_pool_y = (1., 24., 1.)
+    final_pool_y = (3., 22., 3.)
     leg_start_y = None
     pool_fix = None
     position_sigma = math.inf
@@ -88,7 +88,12 @@ class SurgeTrial(YawTuner):
         cmd = Twist()
         cmd.angular.z = max(-2., min(2., yaw_error))
         if self.origin is None:
-            self.check_course(now, self.targets[0])
+            if self.targets:
+                self.check_course(now, self.targets[0])
+            else:
+                self.check_course(now, 0.)
+                for endpoint in self.final_pool_y:
+                    self.check_course(now, endpoint-self.pool_fix[1])
             if now-self.phase_at > 25:
                 raise ValueError('pool +Y alignment timed out')
             if abs(yaw_error) <= math.radians(5) and abs(self.rate) <= .1 and math.hypot(vx,vy) <= .08:

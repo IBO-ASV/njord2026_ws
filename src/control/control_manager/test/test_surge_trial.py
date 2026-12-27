@@ -30,7 +30,7 @@ def test_forward_and_return_in_initial_body_frame():
     sample(8., 3., 4.)
     sample(9.1, 3., 4.)
     assert n.index == 2
-    for i,target in enumerate((2., 0., 4., 0., 8., 0., -9., 14., -9.)):
+    for i,target in enumerate((2., 0., 4., 0., 8., 0., -7., 12., -7.)):
         sample(11.+2*i, 3., 4.+target)
         sample(12.1+2*i, 3., 4.+target)
     n.end.assert_called_once_with('COMPLETE pool +Y position trial')
@@ -66,7 +66,7 @@ def test_final_absolute_course_is_rejected_before_repositioning():
     n.sample = (0., 0., math.pi/2, 0., 0.)
     n.pool_fix = (6., 6.)
     n.pool_at = n.fix_at = n.map_heading_at = n.sample_at = 1.
-    n.position_sigma = 1.5
+    n.position_sigma = 2.1
     n.heading = lambda: n.pool_y_heading
     n.index = len(n.targets)
     n.command = Mock()
