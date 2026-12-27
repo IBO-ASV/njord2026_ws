@@ -29,9 +29,19 @@ if [[ "$launch_file" == ground_pc.launch.py ]]; then
   else
     # Select the Ground interface on the route to the AGX sharing client.
     agx_address="${NJORD_AGX_ADDRESS:-192.168.1.233}"
-    ground_address=$(ip -4 route get "$agx_address" | awk '{for (i=1;i<NF;i++) if ($i=="src") {print $(i+1); exit}}')
+    if ! agx_route=$(ip -4 route get "$agx_address"); then
+      echo "No IPv4 route to AGX at $agx_address. Check the Ground network connection or NJORD_AGX_ADDRESS." >&2
+      exit 1
+    fi
+    ground_address=$(awk '{for (i=1;i<NF;i++) if ($i=="src") {print $(i+1); exit}}' <<< "$agx_route")
     if [[ ! "$ground_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       echo "Cannot select DDS interface for $agx_address; set NJORD_GROUND_CYCLONEDDS_URI explicitly." >&2
+      exit 1
+    fi
+    if [[ -z "${NJORD_AGX_ADDRESS:-}" ]] &&
+       [[ ! "$ground_address" =~ ^192\.168\.1\.[0-9]+$ || "$agx_route" == *" via "* || "$ground_address" == "$agx_address" ]]; then
+      echo "Expected a direct route to AGX at $agx_address from 192.168.1.0/24. Found: ${agx_route%%$'\n'*}" >&2
+      echo "Check the Ground Ethernet sharing connection, or set NJORD_AGX_ADDRESS for a different network." >&2
       exit 1
     fi
     export CYCLONEDDS_URI="<CycloneDDS><Domain Id=\"any\"><General><Interfaces><NetworkInterface address=\"${ground_address}\" /></Interfaces><AllowMulticast>spdp</AllowMulticast></General><Discovery><ParticipantIndex>auto</ParticipantIndex><MaxAutoParticipantIndex>120</MaxAutoParticipantIndex></Discovery></Domain></CycloneDDS>"
