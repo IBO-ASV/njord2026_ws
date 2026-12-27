@@ -67,7 +67,7 @@ def test_verification_requires_settled_unwrapped_target():
     n.active, n.command, n.end, n.get_logger = Mock(), Mock(), Mock(), Mock()
     n.turn = 0.
     n.verify_step(1.)
-    assert n.command.publish.call_args.args[0].angular.z == -.5
+    assert n.command.publish.call_args.args[0].angular.z == -2.0
     n.turn = math.radians(-357)
     n.verify_step(2.)
     n.end.assert_not_called()

@@ -25,6 +25,7 @@ class YawTuner(Node):
     gains = (0.25, 0.5, 1.0, 2.0)
     steps = tuple(map(math.radians, (15, -15, 0)))
     duration = 8.0
+    yaw_rate_limit = 2.0
     verify_large_angles = False
     verification_targets = (60, -60, 60, -60, 120, -120, 180, -180, 360, -360)
 
@@ -65,7 +66,7 @@ class YawTuner(Node):
         if msg.child_frame_id.strip('/') == 'base_link' and 0 <= age <= 0.5:
             self.rate = msg.twist.twist.angular.z
             self.rate_at = time.monotonic()
-            if self.running and not abs(self.rate) < 1:
+            if self.running and not abs(self.rate) < self.yaw_rate_limit:
                 self.end('STOPPED yaw rate limit')
 
     def heading(self):
@@ -81,8 +82,8 @@ class YawTuner(Node):
         for topic in ('/cmd_vel_nav', '/cmd_vel', '/control/state'):
             if self.count_publishers(topic) != 1:
                 raise ValueError(f'expected exactly one publisher on {topic}')
-        if not self.ready or now-min(self.rate_at,self.state_at) > 0.5 or not abs(self.rate) < 1:
-            raise ValueError('need fresh AUTO permission and yaw rate below 1 rad/s')
+        if not self.ready or now-min(self.rate_at,self.state_at) > 0.5 or not abs(self.rate) < self.yaw_rate_limit:
+            raise ValueError(f'need fresh AUTO permission and yaw rate below {self.yaw_rate_limit:g} rad/s')
         return self.heading()
 
     def start(self, req, res):
@@ -119,7 +120,7 @@ class YawTuner(Node):
         target = self.verification_targets[self.index]
         error = math.radians(target) - self.turn
         previous = self.verification_targets[self.index-1] if self.index else 0
-        if now-self.phase_at > 10 + 3*abs(math.radians(target-previous))/.5:
+        if now-self.phase_at > 10 + 3*abs(math.radians(target-previous))/self.yaw_rate_limit:
             raise ValueError(f'target {target} timed out at {math.degrees(self.turn):.2f} deg')
         if abs(error) <= math.radians(5) and abs(self.rate) <= .1:
             if self.settled_since is None:
@@ -135,7 +136,7 @@ class YawTuner(Node):
         else:
             self.settled_since = None
         cmd = Twist()
-        cmd.angular.z = max(-.5, min(.5, self.gains[0]*error))
+        cmd.angular.z = max(-self.yaw_rate_limit, min(self.yaw_rate_limit, self.gains[0]*error))
         self.active.publish(Bool(data=True))
         self.command.publish(cmd)
         self.message = f'RUNNING gain={self.gains[0]} target_deg={target}'
@@ -182,7 +183,7 @@ class YawTuner(Node):
                 error = self.steps[phase]-self.turn
                 self.score += abs(error)*dt
                 cmd = Twist()
-                cmd.angular.z = max(-.5,min(.5,gain*error))
+                cmd.angular.z = max(-self.yaw_rate_limit, min(self.yaw_rate_limit, gain*error))
                 self.message = f'RUNNING gain={gain} target_deg={math.degrees(self.steps[phase]):g}'
                 if now-self.phase_at >= self.duration:
                     self.tracked &= abs(error) <= math.radians(5)
