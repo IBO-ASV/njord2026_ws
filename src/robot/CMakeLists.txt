@@ -46,7 +46,7 @@ install(TARGETS pass_through_goal_checker
 install(FILES goal_checker_plugin.xml DESTINATION share/${PROJECT_NAME})
 
 install(DIRECTORY
-  launch config urdf
+  launch config urdf runtime_params
   DESTINATION share/${PROJECT_NAME}
 )
 
@@ -86,5 +86,10 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_platform_manifest test/test_platform_manifest.py)
   ament_add_pytest_test(test_thruster_profile_guard test/test_thruster_profile_guard.py)
 endif()
+
+install(PROGRAMS scripts/gnss_heading_imu.py DESTINATION lib/${PROJECT_NAME} RENAME gnss_heading_imu)
+
+install(PROGRAMS scripts/runtime_parameter_sync.py DESTINATION lib/robot)
+install(PROGRAMS scripts/agx_rosbag_record_manager.py DESTINATION lib/robot RENAME agx_rosbag_record_manager)
 
 ament_package()

@@ -93,6 +93,7 @@ def generate_launch_description():
     um982_feedback_mode = LaunchConfiguration("um982_feedback_mode")
     enable_um982 = LaunchConfiguration("enable_um982")
     enable_localization = LaunchConfiguration("enable_localization")
+    enable_feedback_filter = LaunchConfiguration("enable_feedback_filter")
     enable_thruster = LaunchConfiguration("enable_thruster")
     enable_alert_lamp = LaunchConfiguration("enable_alert_lamp")
     alert_lamp_require_rtk_fix = LaunchConfiguration("alert_lamp_require_rtk_fix")
@@ -136,6 +137,7 @@ def generate_launch_description():
     active_nav2_profile = LaunchConfiguration("active_nav2_profile")
     sbus_serial_port = LaunchConfiguration("sbus_serial_port")
     sbus_zero_axes_on_startup = LaunchConfiguration("sbus_zero_axes_on_startup")
+    enable_sbus = LaunchConfiguration("enable_sbus")
     enable_control_manager = LaunchConfiguration("enable_control_manager")
     enable_mission_manager = LaunchConfiguration("enable_mission_manager")
     ground_link_return_monitor_log_level = LaunchConfiguration(
@@ -229,7 +231,7 @@ def generate_launch_description():
         IfCondition(
             PythonExpression(
                 [
-                    "'", enable_um982, "'.lower() in ('true', '1', 'yes', 'on') and '",
+                    "'", enable_feedback_filter, "' == 'true' and '", enable_um982, "'.lower() in ('true', '1', 'yes', 'on') and '",
                     use_ekf_local, "'.lower() not in ('true', '1', 'yes', 'on')",
                 ]
             )
@@ -265,6 +267,7 @@ def generate_launch_description():
         output="screen",
         parameters=[{"device": sbus_serial_port}],
         remappings=[("joy", "/sbus/joy")],
+        condition=IfCondition(enable_sbus),
     )
 
     soft_emg_selector = Node(
@@ -281,6 +284,7 @@ def generate_launch_description():
         output="screen",
         parameters=[{"zero_axes_on_startup": sbus_zero_axes_on_startup}],
         remappings=[("joy", "/sbus/joy"), ("/soft_emg", "/soft_emg_sbus")],
+        condition=IfCondition(enable_sbus),
     )
 
     command_arbiter = Node(
@@ -612,6 +616,11 @@ def generate_launch_description():
                 description="Calibrate SBUS stick centers for two seconds at startup.",
             ),
             DeclareLaunchArgument(
+                "enable_sbus",
+                default_value="true",
+                description="Start the onboard SBUS receiver and converter.",
+            ),
+            DeclareLaunchArgument(
                 "um982_port",
                 default_value="/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0",
             ),
@@ -643,6 +652,7 @@ def generate_launch_description():
             DeclareLaunchArgument("enable_um982", default_value="true"),
             DeclareLaunchArgument("enable_drogger_rzs", default_value="false"),
             DeclareLaunchArgument("enable_imu", default_value="false"),
+            DeclareLaunchArgument("enable_feedback_filter", default_value="true"),
             DeclareLaunchArgument("enable_localization", default_value="true"),
             DeclareLaunchArgument("enable_thruster", default_value="true"),
             DeclareLaunchArgument("enable_alert_lamp", default_value="true"),

@@ -341,7 +341,9 @@ def test_operator_nodes_have_single_machine_owners():
     assert 'executable="foxglove_logger_node"' in minipc_source
 
     assert 'executable="joy_node"' in ground_source
-    assert 'foxglove_bridge_launch.xml' in ground_source
+    assert 'package="foxglove_bridge"' in ground_source
+    assert 'executable="foxglove_bridge"' in ground_source
+    assert '"services"' in ground_source
 
 
 def test_ground_pc_publishes_the_actual_route_marker_from_shared_tf():
@@ -448,7 +450,8 @@ def test_standalone_does_not_restore_removed_or_unsafe_defaults():
     assert '"enable_drogger_rzs", default_value="false"' in source
     assert '"enable_glim",\n                default_value="false"' in source
     assert '"enable_pcl_buoy_detection", default_value="false"' in source
-    assert '"enable_ground_video", default_value="true"' in source
+    assert "enable_ground_video_h264" in source
+    assert "enable_ground_video_jpeg" in source
     assert '"enable_zenoh_bridge", default_value="false"' in source
     assert '"enable_critical_link", default_value="false"' in source
 
@@ -532,11 +535,12 @@ def test_jetson_bringup_source_has_no_minipc_only_packages():
         )
 
 
-def test_jetson_heavy_features_and_startup_are_opt_in_or_staggered():
+def test_jetson_glim_and_startup_defaults():
     source = _read_launch_source("jetson_bringup.launch.py")
-    assert '"enable_glim",\n                default_value="false"' in source
+    assert '"enable_glim",\n                default_value="true"' in source
     assert '"enable_pcl_buoy_detection",\n                default_value="false"' in source
-    assert '"enable_ground_video", default_value="true"' in source
+    assert "enable_ground_video_h264" in source
+    assert "enable_ground_video_jpeg" in source
     assert '"ground_video_draw_detections",\n                default_value="true"' in source
     assert '"camera_start_delay",\n                default_value="5.0"' in source
 
@@ -796,7 +800,7 @@ def test_critical_link_topics_are_excluded_from_all_zenoh_bridges():
             assert topic not in allow_lists
 
 
-def test_verified_wired_link_is_used_for_zenoh_and_critical_link():
+def test_zenoh_defaults_and_agx_critical_link_use_their_configured_networks():
     root = Path(_THIS_DIR).parents[2]
     ground_bridge = (root / "config" / "zenoh" / "bridge_groundpc.json5").read_text(
         encoding="utf-8"
@@ -809,10 +813,13 @@ def test_verified_wired_link_is_used_for_zenoh_and_critical_link():
 
     ground = (root / "src" / "critical_link" / "config" / "ground_sender.yaml").read_text()
     vessel = (root / "src" / "critical_link" / "config" / "vessel_receiver.yaml").read_text()
-    assert '"ops_lan|10.42.0.1|10.42.0.2|45100"' in ground
-    assert '"tailscale|100.123.47.2|100.82.157.125|45101"' in ground
+    assert '"sensor_lan|192.168.1.72|192.168.1.5|45100"' in ground
     assert '"ops_lan|10.42.0.2|45100"' in vessel
     assert '"tailscale|100.82.157.125|45101"' in vessel
+
+    agx = (root / "src" / "robot" / "launch" / "agx_bringup.launch.py").read_text()
+    assert "'sensor_lan|192.168.1.5|45100'" in agx
+    assert "'ground_video_host': '192.168.1.72'" in agx
 
 
 def test_ground_zenoh_bridge_can_request_mission_manager_tasks():
@@ -909,6 +916,23 @@ def test_networking_launch_starts_bridge_and_the_correct_critical_link_roles():
     assert '"vessel_receiver.launch.py"' in source
     assert '_role_condition("groundpc")' in source
     assert '_role_condition("minipc")' in source
+
+
+def test_ground_pc_is_the_unified_agx_and_minipc_station():
+    root = Path(_LAUNCH_DIR).parents[2]
+    source = _read_launch_source("ground_pc.launch.py")
+    bridge = (root / "config" / "zenoh" / "bridge_groundpc.json5").read_text(
+        encoding="utf-8"
+    )
+    assert '"role": "groundpc"' in source
+    assert 'executable="runtime_parameter_sync.py"' in source
+    assert '"/runtime_parameter_updates"' in bridge
+    for endpoint in ("tcp/10.42.0.2:7447", "tcp/100.73.137.72:7447"):
+        assert endpoint in bridge
+    assert '"/agx/rosbag/set_recording"' in bridge
+    assert '"/agx/rosbag/recording_status"' in bridge
+    assert not (root / "src" / "robot" / "launch" / "ground_jetson.launch.py").exists()
+    assert not (root / "config" / "zenoh" / "bridge_ground_jetson.json5").exists()
 
 
 def test_foxglove_v3_telemetry_reaches_the_ground_pc():
