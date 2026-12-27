@@ -200,6 +200,7 @@ class MissionManager(Node):
         self.declare_parameter("waypoint_transform_scale", 1.0)
         self.declare_parameter("force_runtime_reconfigure", False)
         self.declare_parameter("skip_coordinate_projection", False)
+        self.declare_parameter("map_projection_service", "/fromLL")
         self._lock = threading.RLock()
         self._cb_group = ReentrantCallbackGroup()
         self._machine = MissionStateMachine()
@@ -272,6 +273,10 @@ class MissionManager(Node):
             self, self._plan_pub, self._waypoint_markers_pub
         )
         self._from_ll_client = self.create_client(FromLL, "/fromLL")
+        map_service = self.get_parameter("map_projection_service").value
+        self._map_from_ll_client = (
+            self._from_ll_client if map_service == "/fromLL" else self.create_client(FromLL, map_service)
+        )
         self._task3_goal_checker_client = self.create_client(
             SetParameters, "/controller_server/set_parameters"
         )
@@ -441,10 +446,10 @@ class MissionManager(Node):
                 f"registry frame {task.frame_id} differs from route frame {route.frame_id}",
             )
         if route.projection_points() and not self.get_parameter("skip_coordinate_projection").value:
-            if not self._from_ll_client.service_is_ready():
+            if not self._projection_client(route.frame_id).service_is_ready():
                 return self._reject_started(
                     decision.execution_id, ResultCode.CONFIGURATION_FAILED,
-                    "map projection service /fromLL is unavailable",
+                    "coordinate projection service is unavailable for " + route.frame_id,
                 )
             self._machine.transition(
                 MissionState.CONFIGURING, execution_id=decision.execution_id,
@@ -490,10 +495,10 @@ class MissionManager(Node):
                     self._reject_started(decision.execution_id, ResultCode.CONFIGURATION_FAILED, str(exc))
                     return
                 if route.projection_points() and not self.get_parameter("skip_coordinate_projection").value:
-                    if not self._from_ll_client.service_is_ready():
+                    if not self._projection_client(route.frame_id).service_is_ready():
                         self._reject_started(
                             decision.execution_id, ResultCode.CONFIGURATION_FAILED,
-                            "map projection service /fromLL is unavailable",
+                            "coordinate projection service is unavailable for " + route.frame_id,
                         )
                         return
                     try:
@@ -645,6 +650,9 @@ class MissionManager(Node):
         self._publish_status()
         return decision
 
+    def _projection_client(self, frame_id: str):
+        return self._map_from_ll_client if frame_id == "map" else self._from_ll_client
+
     def _start_coordinate_projection(
         self, execution_id: str, task: TaskDefinition, route: Route, request: StartRequest
     ) -> None:
@@ -725,7 +733,7 @@ class MissionManager(Node):
         pending["request_serial"] += 1
         request_serial = pending["request_serial"]
         pending["request_started_ns"] = self.get_clock().now().nanoseconds
-        future = self._from_ll_client.call_async(projection_request)
+        future = self._projection_client(pending["route"].frame_id).call_async(projection_request)
         future.add_done_callback(
             lambda result, serial=request_serial: self._finish_coordinate_projection(result, serial)
         )

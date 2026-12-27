@@ -213,15 +213,15 @@ def generate_launch_description():
                 "publish_filtered_gps": True,
                 "use_odometry_yaw": True,
                 "wait_for_datum": True,
+                "use_local_cartesian": True,
                 "datum": [
-                    home_datum["latitude"], home_datum["longitude"], home_datum["yaw"]
+                    home_datum["latitude"], home_datum["longitude"], 0.0
                 ],
             }
         ],
         remappings=[
             ("gps/fix", "/sensor/vehicle_gnss/fix/raw"),
-            # Keep the first UM982 fix as the local odom origin.  navsat is
-            # retained for /fromLL, but does not depend on the global EKF.
+            # The fixed GNSS datum is used for /fromLL independently of the global EKF.
             ("odometry/filtered", "odometry/filtered/local"),
             ("odometry/gps", "/odometry/gps/um982"),
         ],

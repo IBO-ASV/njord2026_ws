@@ -3,9 +3,9 @@ return_home_config:
   frame_id: map
   waypoints:
     - id: home
-      latitude: 63.442096626145
-      longitude: 10.424757352535376
-      yaw: 0.0
+      latitude: 35.50469802
+      longitude: 139.68849827
+      yaw: 1.1007442526
       type: home
       name: Home
   stages:

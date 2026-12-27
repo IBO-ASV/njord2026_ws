@@ -312,6 +312,7 @@ def generate_launch_description():
         {
             "active_nav2_profile": active_nav2_profile,
             "ground_link_return_monitor_log_level": ground_link_return_monitor_log_level,
+            "map_projection_service": LaunchConfiguration("map_projection_service"),
         },
     )
 
@@ -741,6 +742,7 @@ def generate_launch_description():
                 default_value="true",
                 description="Start the persistent Mission Manager; it remains IDLE at startup.",
             ),
+            DeclareLaunchArgument("map_projection_service", default_value="/fromLL"),
             DeclareLaunchArgument(
                 "ground_link_return_monitor_log_level",
                 default_value="warn",

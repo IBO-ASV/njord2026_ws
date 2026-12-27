@@ -501,7 +501,13 @@ def test_localization_launch_uses_the_canonical_fixed_navsat_datum():
     navsat = source.split("\n    navsat_transform_node = Node(", 1)[1].split("diagnostics_launch", 1)[0]
     assert 'get_package_share_directory("mission_manager")' in source
     assert '"wait_for_datum": True' in navsat
-    assert 'home_datum["latitude"], home_datum["longitude"], home_datum["yaw"]' in navsat
+    assert '"use_local_cartesian": True' in navsat
+    assert 'home_datum["latitude"], home_datum["longitude"], 0.0' in navsat
+    onboard = _read_launch_source("onboard_localization.launch.py")
+    assert 'get_package_share_directory("mission_manager")' in onboard
+    assert '"datum": [home["latitude"], home["longitude"], 0.0]' in onboard
+    assert "name='navsat_map',parameters=[map_projection]" in onboard
+    assert "name='navsat_routes_odom',parameters=[common]" in onboard
 
 
 def test_camera_frames_match_measured_mounting_geometry():

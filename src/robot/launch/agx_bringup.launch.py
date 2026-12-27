@@ -46,6 +46,9 @@ def generate_launch_description():
                       'enable_back_cam_ground_video': 'false',
                       'enable_back_cam_jpeg_ground_video': 'false',
                       'enable_autonomy_supervisor': 'false', 'active_nav2_profile': cfg('task'),
+                      'map_projection_service': PythonExpression([
+                          "'/localization/map/fromLL' if '", cfg('enable_glim'), "' == 'true' else '/fromLL'",
+                      ]),
                       'enable_localization': PythonExpression(["'false' if '",cfg('enable_glim'),"' == 'true' else 'true'"]),
                       'enable_feedback_filter': PythonExpression(["'false' if '",cfg('enable_glim'),"' == 'true' else 'true'"])})
     return LaunchDescription([

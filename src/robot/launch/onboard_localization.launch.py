@@ -2,6 +2,10 @@
 /fromLL remains in odom for existing Task1/Task2 route consumers.
 The separate global navsat projector uses map, with private services.
 """
+from pathlib import Path
+
+import yaml
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
 from launch.conditions import IfCondition
@@ -15,6 +19,12 @@ def include(name,args):
 def generate_launch_description():
  sim=C('use_sim_time')
  common={'use_sim_time':sim,'frequency':10.0,'zero_altitude':True,'broadcast_utm_transform':False,'wait_for_datum':False,'use_odometry_yaw':False}
+ home_file = Path(get_package_share_directory("mission_manager")) / "config" / "home.yaml"
+ with home_file.open() as stream:
+  home = yaml.safe_load(stream)["home"]
+ # Keep map ENU. The requested home yaw is a goal orientation.
+ map_projection = {**common, "wait_for_datum": True, "use_local_cartesian": True,
+                   "datum": [home["latitude"], home["longitude"], 0.0]}
  heading=('imu','/localization/gnss_heading_imu');fix=('gps/fix','/sensor/vehicle_gnss/fix/raw')
  return LaunchDescription([
   DeclareLaunchArgument('use_sim_time',default_value='false'),
@@ -25,7 +35,7 @@ def generate_launch_description():
   GroupAction(condition=IfCondition(C('enable_gnss_map')),actions=[
    Node(package='robot',executable='gnss_heading_imu',parameters=[{'use_sim_time':sim}]),
    Node(package='robot_localization',executable='ekf_node',name='ekf_onboard_map',parameters=[P([FindPackageShare('robot'),'config','ekf_onboard_map.yaml']),{'use_sim_time':sim}],remappings=[('odometry/filtered','/odometry/filtered/global')]),
-   Node(package='robot_localization',executable='navsat_transform_node',name='navsat_map',parameters=[common],remappings=[heading,fix,('odometry/filtered','/odometry/filtered/global'),('odometry/gps','/localization/gnss_map'),('fromLL','/localization/map/fromLL'),('toLL','/localization/map/toLL'),('datum','/localization/map/datum'),('setUTMZone','/localization/map/setUTMZone')]),
+   Node(package='robot_localization',executable='navsat_transform_node',name='navsat_map',parameters=[map_projection],remappings=[heading,fix,('odometry/filtered','/odometry/filtered/global'),('odometry/gps','/localization/gnss_map'),('fromLL','/localization/map/fromLL'),('toLL','/localization/map/toLL'),('datum','/localization/map/datum'),('setUTMZone','/localization/map/setUTMZone')]),
    Node(package='robot_localization',executable='navsat_transform_node',name='navsat_routes_odom',parameters=[common],remappings=[heading,fix,('odometry/filtered','/odometry/filtered/local'),('odometry/gps','/localization/gnss_odom_projection')]),
   ])
  ])
