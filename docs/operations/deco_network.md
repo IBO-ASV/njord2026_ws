@@ -2,6 +2,8 @@
 
 テザリング → ground PC → X50 → BE25 → AGX の構成で使用する Deco の状態と設定を記録する。
 
+[BE25 の電源断試験](be25_failover_20261231.md)では OS が Wi-Fi に切り替わった後も DDS 通信が停止した。
+
 ## LED の状態
 
 | LED | 状態 |
