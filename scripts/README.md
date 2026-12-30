@@ -71,7 +71,7 @@ With the AGX bringup running from this workspace, start the idle velocity tuner 
 `operations/run_agx_pair.sh vessel`と`operations/run_agx_pair.sh ground`は
 ROS_DOMAIN_ID=126、CycloneDDSで起動し、既定でcritical linkを無効にします。
 Ground側は`/joy`と`/heartbeat/ground_station`をDDSで直接送信します。
-CycloneDDSはマルチキャストで参加者を探索し、データはユニキャストで送信します。
+CycloneDDSは固定peerを解除し、標準のSPDPマルチキャストで参加者を探索します。
 critical linkを明示的に有効化した場合は専用入力トピックへ切り替わります。
 
 Ground側のDDS NICは`ip -4 route get 192.168.1.233`の送信元IPv4から選択します。
@@ -80,7 +80,14 @@ AGXの接続先が異なる場合は`NJORD_AGX_ADDRESS=<AGXのLAN IP>`を指定�
 この変数はNIC選択に使います。DDSの固定peer設定やVPN経由の探索は追加しません。
 独自DDS設定を使う場合は`NJORD_GROUND_CYCLONEDDS_URI=/absolute/path/config.xml`を指定できます。
 この上書きは独自設定の内容が優先されます。
-AGX側は`10.42.0.0/24`を選ぶ`cyclonedds_agx.xml`を使います。
+
+AGXでは`end0`を優先し、`wlP1p1s0`も起動時に登録します。両方とも同じDeco LANに接続し、
+IPv4を取得した状態で起動してください。片方だけでも起動できますが、起動後に追加したNICを
+使う場合はノードを再起動してください。両方とも使えない場合は起動できません。
+
+Groundからはデータ用マルチキャスト（`239.192.126.1`）を優先し、AGXは両方のNICで受信します。
+Wi-Fiにも平常時から通信が流れます。AGXからGroundへのユニキャストはOSの経路切り替えに依存します。
+このスクリプトはOSの経路を変更しません。センサー専用LANに接続したNICでは本設定を使わないでください。
 
 Fast DDSの既定設定を試す場合は、両端で次のように指定します（ROS Jazzyの
 `rmw_fastrtps_cpp` が必要）。独自DDSプロファイルを使わず、NICもFast DDSに任せます。
@@ -103,42 +110,31 @@ unset ROS_LOCALHOST_ONLY FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES
 ros2 topic list --no-daemon
 ```
 
-AGXの別端末から `ros2 topic list` を使う場合も、起動側と同じ設定が必要です。
-通常の端末の `~/.bashrc` に次の設定を入れ、既存の端末では再読み込みしてください。
+### 別端末からの通信確認
+
+ROSとworkspaceをsourceした後、各端末で該当する行だけを実行します。
+`ros2 launch`を直接使う場合も先に設定してください。すでに動いているノードには再起動が必要です。
 
 ```bash
-export ROS_DOMAIN_ID=126
-export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export CYCLONEDDS_URI=/home/ibo/njord2026_ws/src/bringup/robot/config/cyclonedds_agx.xml
-unset ROS_LOCALHOST_ONLY
+# Ground PC
+source ~/njord2026_ws/scripts/operations/agx_dds.bash ground
+# AGX（scripts直下に起動スクリプトがあるブランチでは scripts/agx_dds.bash）
+source ~/njord2026_ws/scripts/operations/agx_dds.bash vessel
 ```
 
-設定変更前から端末を開いている場合は `source ~/.bashrc` を実行します。
-古い設定のROS daemonが残っている場合は `ros2 daemon stop` の後に再実行するか、
-`ros2 topic list --no-daemon` で確認します。
-
-Ground PCの別端末では、AGX用の固定NIC設定ではなく、起動スクリプトと同じ
-経路選択を使います。以下を `~/.bashrc` に追加してください。
+試験専用のシェルで両端とも`export ROS_DOMAIN_ID=93`を実行します。
+ほかのノードが使っていないドメインを選んでください。
+Groundでは次のコマンドで送信します。
 
 ```bash
-export ROS_DOMAIN_ID=126
-export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-unset ROS_LOCALHOST_ONLY
-if [ -n "${NJORD_GROUND_CYCLONEDDS_URI:-}" ]; then
-  export CYCLONEDDS_URI="$NJORD_GROUND_CYCLONEDDS_URI"
-else
-  njord_ground_address=$(ip -4 route get "${NJORD_AGX_ADDRESS:-192.168.1.233}" 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") {print $(i+1); exit}}')
-  if [[ "$njord_ground_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    export CYCLONEDDS_URI="<CycloneDDS><Domain Id=\"any\"><General><Interfaces><NetworkInterface address=\"${njord_ground_address}\" /></Interfaces><AllowMulticast>spdp</AllowMulticast></General><Discovery><ParticipantIndex>auto</ParticipantIndex><MaxAutoParticipantIndex>120</MaxAutoParticipantIndex></Discovery></Domain></CycloneDDS>"
-  else
-    unset CYCLONEDDS_URI
-    echo "AGXへの経路が見つかりません。接続後に source ~/.bashrc を実行してください。" >&2
-  fi
-  unset njord_ground_address
-fi
+ros2 topic pub -r 10 /njord_failover_check std_msgs/msg/String "{data: ground}"
 ```
+
+AGXでは`ros2 topic hz /njord_failover_check`で受信間隔を確認します。
+送受信の役割を入れ替えて逆方向も確認してください。通常時に10 Hzで受信できても
+切り替えの確認にはなりません。試験用UDPだけを片側ずつ遮断し、AGXの送信経路も
+試験用UDPに限って切り替え、同じプロセスで受信が続くかを確認します。
+終了後は試験用シェルを閉じます。
 
 ```bash
 # launch変更後はrobotパッケージを再ビルドする

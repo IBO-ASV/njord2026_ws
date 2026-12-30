@@ -28,6 +28,7 @@ def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, ove
     scripts.mkdir(parents=True)
     helper = scripts / 'run_agx_pair.sh'
     shutil.copy(ROOT / 'scripts/operations/run_agx_pair.sh', helper)
+    shutil.copy(ROOT / 'scripts/operations/agx_dds.bash', scripts)
     (tmp_path / 'install').mkdir()
     (tmp_path / 'install/setup.bash').write_text('export PATH="' + str(tmp_path / 'bin') + ':$PATH"\n')
     (tmp_path / 'bin').mkdir()
@@ -35,9 +36,9 @@ def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, ove
     ip.write_text('#!/bin/sh\n[ "$4" = "$TEST_AGX_ADDRESS" ] && [ -n "$TEST_AGX_ROUTE" ] || exit 1\nprintf "%s\\n" "$TEST_AGX_ROUTE"\n')
     ip.chmod(0o755)
     ros2 = tmp_path / 'bin/ros2'
-    ros2.write_text('#!/usr/bin/python3\nimport os,sys,json\nprint(json.dumps({"args":sys.argv[1:],"dds":os.environ.get("CYCLONEDDS_URI"),"domain":os.environ["ROS_DOMAIN_ID"],"rmw":os.environ.get("RMW_IMPLEMENTATION"),"fast_profile":os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE")}))\n')
+    ros2.write_text('#!/usr/bin/python3\nimport os,sys,json\nassert "ROS_STATIC_PEERS" not in os.environ\nprint(json.dumps({"args":sys.argv[1:],"dds":os.environ.get("CYCLONEDDS_URI"),"domain":os.environ["ROS_DOMAIN_ID"],"rmw":os.environ.get("RMW_IMPLEMENTATION"),"fast_profile":os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE")}))\n')
     ros2.chmod(0o755)
-    env = dict(os.environ)
+    env = dict(os.environ, ROS_STATIC_PEERS='192.168.1.5')
     env.pop('NJORD_GROUND_CYCLONEDDS_URI', None)
     env.pop('NJORD_AGX_ADDRESS', None)
     env['CYCLONEDDS_URI'] = '/old/incorrect/interface.xml'
@@ -59,16 +60,18 @@ def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, ove
     assert data['domain'] == '126'
     assert data['rmw'] == 'rmw_cyclonedds_cpp'
     assert 'enable_critical_link:=false' in data['args']
+    assert data['args'][2] == ('ground_pc.launch.py' if role == 'ground' else 'agx_bringup.launch.py')
+    if override.startswith('<'):
+        assert data['dds'] == '<CycloneDDS/>'
+        return
+    assert '<RedundantNetworking>true</RedundantNetworking>' in data['dds']
+    assert '<DefaultMulticastAddress>239.192.126.1</DefaultMulticastAddress>' in data['dds']
     if role == 'ground':
-        assert data['args'][2] == 'ground_pc.launch.py'
-        if override.startswith('<'):
-            assert data['dds'] == override
-        else:
-            ground_address = '10.42.0.1' if override else '192.168.1.1'
-            assert f'address="{ground_address}"' in data['dds']
-            assert '<AllowMulticast>spdp</AllowMulticast>' in data['dds']
+        ground_address = '10.42.0.1' if override else '192.168.1.1'
+        assert f'address="{ground_address}" prefer_multicast="true"' in data['dds']
     else:
-        assert data['dds'] == str(tmp_path / 'src/bringup/robot/config/cyclonedds_agx.xml')
+        for nic in ('end0', 'wlP1p1s0'):
+            assert f'name="{nic}" presence_required="false"' in data['dds']
 
 
 def test_vessel_cyclonedds_profile_uses_direct_agx_ground_network():
