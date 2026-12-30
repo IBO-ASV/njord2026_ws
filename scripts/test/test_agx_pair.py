@@ -22,6 +22,7 @@ def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, ove
     scripts.mkdir(parents=True)
     helper = scripts / 'run_agx_pair.sh'
     shutil.copy(ROOT / 'scripts/run_agx_pair.sh', helper)
+    shutil.copy(ROOT / 'scripts/agx_dds.bash', scripts)
     (tmp_path / 'install').mkdir()
     (tmp_path / 'install/setup.bash').write_text('export PATH="' + str(tmp_path / 'bin') + ':$PATH"\n')
     (tmp_path / 'bin').mkdir()
@@ -33,9 +34,9 @@ def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, ove
         f'echo "{subnet}.{peer} dev ops_lan src {subnet}.{local} uid 1000"\n')
     ip.chmod(0o755)
     ros2 = tmp_path / 'bin/ros2'
-    ros2.write_text('#!/usr/bin/python3\nimport os,sys,json\nprint(json.dumps({"args":sys.argv[1:],"dds":os.environ.get("CYCLONEDDS_URI"),"domain":os.environ["ROS_DOMAIN_ID"],"rmw":os.environ.get("RMW_IMPLEMENTATION"),"fast_profile":os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE")}))\n')
+    ros2.write_text('#!/usr/bin/python3\nimport os,sys,json\nassert "ROS_STATIC_PEERS" not in os.environ\nprint(json.dumps({"args":sys.argv[1:],"dds":os.environ.get("CYCLONEDDS_URI"),"domain":os.environ["ROS_DOMAIN_ID"],"rmw":os.environ.get("RMW_IMPLEMENTATION"),"fast_profile":os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE")}))\n')
     ros2.chmod(0o755)
-    env = dict(os.environ)
+    env = dict(os.environ, ROS_STATIC_PEERS='192.168.1.5')
     env.pop('NJORD_GROUND_CYCLONEDDS_URI', None)
     env.pop('NJORD_AGX_ADDRESS', None)
     env.pop('NJORD_GROUND_ADDRESS', None)
@@ -53,9 +54,15 @@ def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, ove
     assert data['args'][2] == ('ground_pc.launch.py' if role == 'ground' else 'agx_bringup.launch.py')
     if override:
         assert data['dds'] == '<CycloneDDS/>'
+        return
+    assert '<RedundantNetworking>true</RedundantNetworking>' in data['dds']
+    assert '<DefaultMulticastAddress>239.192.126.1</DefaultMulticastAddress>' in data['dds']
+    if role == 'ground':
+        ground_address = f'{subnet}.{local}'
+        assert f'address="{ground_address}" prefer_multicast="true"' in data['dds']
     else:
-        assert f'address="{subnet}.{local}"' in data['dds']
-        assert '<AllowMulticast>spdp</AllowMulticast>' in data['dds']
+        for nic in ('end0', 'wlP1p1s0'):
+            assert f'name="{nic}" presence_required="false"' in data['dds']
 
 
 def test_vessel_cyclonedds_profile_uses_direct_agx_ground_network():

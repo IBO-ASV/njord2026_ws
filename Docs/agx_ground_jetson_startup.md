@@ -19,11 +19,16 @@ Start the receiver first, once per host:
 
 The helper sets the ROS environment before starting `ros2 launch` so component
 loading and launch-time service clients use the same transport. Both roles use
-ROS domain 126 and CycloneDDS by default on IBO_net. Each role chooses its
-interface from its route to the other host. Ground defaults to
-`NJORD_AGX_ADDRESS=192.168.1.233`; vessel defaults to
-`NJORD_GROUND_ADDRESS=192.168.1.1`. Set these variables to use another network,
-or set `NJORD_GROUND_CYCLONEDDS_URI` to supply a Ground DDS profile. Use
+ROS domain 126 and CycloneDDS by default on IBO_net. Ground selects its LAN interface
+from the route to `NJORD_AGX_ADDRESS` (default `192.168.1.233`). Set
+`NJORD_GROUND_CYCLONEDDS_URI` only for a custom Ground profile.
+Both roles clear ROS_STATIC_PEERS. Ground prefers multicast data on
+`239.192.126.1`. Connect both `end0` and `wlP1p1s0` to the same Deco LAN
+before starting AGX nodes. Both interfaces receive DDS data even during
+normal operation. AGX unicast transmission relies on OS route failover.
+For standalone nodes, source ROS and then `source scripts/agx_dds.bash vessel`
+(or `ground`) before starting them. Restart old nodes once to apply the profile.
+Use
 `--rmw fastdds` immediately after the role on both hosts to select Fast DDS.
 The helper defaults to sending joystick and heartbeat over DDS.
 
