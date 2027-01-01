@@ -17,7 +17,7 @@ from dbus.mainloop.glib import DBusGMainLoop
 import gi
 import numpy as np
 from aiohttp import web
-from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription, VideoStreamTrack
+from aiortc import RTCConfiguration, RTCPeerConnection, RTCRtpSender, RTCSessionDescription, VideoStreamTrack
 
 from quest_qr import show
 
@@ -27,6 +27,8 @@ from gi.repository import GLib, Gst
 Gst.init(None)
 HOST = "192.168.1.1"
 PORT = 8767
+FPS = 20
+TIME_BASE = Fraction(1, 90000)
 
 
 def select_x11():
@@ -84,8 +86,8 @@ def prepare_frame(sample):
     buf = sample.get_buffer()
     pixels = np.frombuffer(buf.extract_dup(0, buf.get_size()), np.uint8)
     frame = av.VideoFrame.from_numpy_buffer(pixels.reshape(h, -1, 4)[:, :w], format="bgra")
-    # Preserve the aspect ratio and use even dimensions for YUV 4:2:0.
-    scale = min(1, 1280 / w, 800 / h)
+    # WebRTC negotiates H.264 level 3.1 (at most 3600 macroblocks per frame).
+    scale = min(1, 1280 / w, 720 / h)
     return frame.reformat(width=max(2, int(w * scale) & ~1), height=max(2, int(h * scale) & ~1),
                           format="yuv420p", interpolation="FAST_BILINEAR")
 
@@ -95,12 +97,32 @@ class Desktop(VideoStreamTrack):
         super().__init__()
         self.sink = sink
         self.start = self.last = None
+        self.encoder = None
+
+    def encode(self, sample, pts):
+        frame = prepare_frame(sample)
+        frame.pts, frame.time_base = pts, TIME_BASE
+        if not self.encoder or (self.encoder.width, self.encoder.height) != (frame.width, frame.height):
+            codec = av.CodecContext.create("h264_nvenc", "w")
+            codec.width, codec.height = frame.width, frame.height
+            codec.pix_fmt = "yuv420p"
+            codec.time_base, codec.framerate = TIME_BASE, Fraction(FPS)
+            codec.bit_rate = 3_000_000
+            # Pre-encoded packets bypass aiortc's keyframe requests. Send an IDR every second.
+            codec.gop_size, codec.max_b_frames = FPS, 0
+            codec.options = {"profile": "baseline", "level": "3.1", "preset": "p2",
+                             "tune": "ull", "zerolatency": "1", "delay": "0", "rc": "cbr"}
+            codec.open()
+            self.encoder = codec
+            print(f"NVENC H.264 {codec.width}x{codec.height} @ {FPS} fps", flush=True)
+        packet, = self.encoder.encode(frame)
+        return packet
 
     async def recv(self):
         # Pull only the newest sample. Never catch up after a slow encode or an idle screen.
         clock = asyncio.get_running_loop().time
         if self.last is not None:
-            await asyncio.sleep(max(0, self.last + 1 / 20 - clock()))
+            await asyncio.sleep(max(0, self.last + 1 / FPS - clock()))
         while self.readyState == "live":
             sample = self.sink.emit("try-pull-sample", 0)
             if sample is None:
@@ -109,10 +131,13 @@ class Desktop(VideoStreamTrack):
             self.last = clock()
             if self.start is None:
                 self.start = self.last
-            frame = await asyncio.to_thread(prepare_frame, sample)
-            frame.pts = round((self.last - self.start) * 90000)
-            frame.time_base = Fraction(1, 90000)
-            return frame
+            pts = round((self.last - self.start) * 90000)
+            try:
+                return await asyncio.to_thread(self.encode, sample, pts)
+            except Exception as exc:
+                print(f"NVENC H.264 failed: {exc}", flush=True)
+                self.stop()
+                raise
         raise asyncio.CancelledError
 
 
@@ -139,8 +164,16 @@ async def serve(source, host=HOST, port=PORT, session=None):
             raise web.HTTPConflict()
         claimed_at = asyncio.get_running_loop().time()
         try:
+            track = Desktop(pipeline.get_by_name("screen"))
+            track.on("ended", done.set)
+            transceiver = peer.addTransceiver(track, direction="sendonly")
+            transceiver.setCodecPreferences([
+                c for c in RTCRtpSender.getCapabilities("video").codecs
+                if c.mimeType in ("video/H264", "video/rtx")
+            ])
             await peer.setRemoteDescription(RTCSessionDescription(sdp, "offer"))
-            peer.addTrack(Desktop(pipeline.get_by_name("screen")))
+            if transceiver.stopped or transceiver.mid is None:
+                raise web.HTTPNotAcceptable(text="H.264 required")
             await peer.setLocalDescription(await peer.createAnswer())
             return web.Response(text=peer.localDescription.sdp)
         except Exception:

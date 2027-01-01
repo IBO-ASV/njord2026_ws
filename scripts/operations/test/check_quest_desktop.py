@@ -1,4 +1,4 @@
-"""Loopback test with synthetic pixels. Run with the njord-quest venv."""
+"""NVENC loopback test with synthetic pixels. Run with the njord-quest venv."""
 import asyncio
 from pathlib import Path
 import sys
@@ -30,7 +30,9 @@ async def check(width, height, expected):
                 response = await client.post(base + "offer", data=viewer.localDescription.sdp, headers=headers)
                 assert response.status == 200
                 assert (await client.post(base + "offer", headers=headers)).status == 409
-                await viewer.setRemoteDescription(RTCSessionDescription(await response.text(), "answer"))
+                answer = await response.text()
+                assert "H264/90000" in answer and "VP8/90000" not in answer
+                await viewer.setRemoteDescription(RTCSessionDescription(answer, "answer"))
                 first = await receiver.track.recv()
                 second = await receiver.track.recv()
                 assert (first.width, first.height) == expected and second.pts - first.pts >= 4400
@@ -45,4 +47,4 @@ async def check(width, height, expected):
 if __name__ == "__main__":
     asyncio.run(asyncio.wait_for(check(640, 360, (640, 360)), 15))
     if "--xvfb" not in sys.argv:
-        asyncio.run(asyncio.wait_for(check(2880, 1800, (1280, 800)), 15))
+        asyncio.run(asyncio.wait_for(check(2880, 1800, (1152, 720)), 15))
