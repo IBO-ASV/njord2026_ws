@@ -56,11 +56,17 @@ function network(panel,links,stale) {
   }
 }
 
-function plot(panel,d,range,stale,points) {
+function plot(panel,d,range,stale,points,reset) {
   const {c,text,clear}=panel
   clear()
+  if(reset) {
+    text('基準位置が変わりました',45,200,40,amber,true)
+    text('元の位置と向きに戻り、',45,285,34)
+    text('トリガーで位置を合わせてください。',45,340,34)
+    return
+  }
   const boat=d.boat, x=boat?.[0]??0, y=boat?.[1]??0
-  const state=d.survey?(d.preview?'地図のみ':d.match?'ICP '+d.match.rmse+' m':'未照合'):d.demo?'DEMO':boat?'船体中心':'odom 原点中心'
+  const state=d.survey?(d.preview?'地図のみ':d.match?'ICP '+d.match.rmse+' m':'未照合'):d.demo?'DEMO':boat?'船体中心':d.cloud?.length||d.plan?.length||d.trail?.length?'odom 原点中心':'ROS データ待ち'
   text(stale?'受信停止':state,408,53,25,stale||d.demo||!boat?amber:mint,true)
   const scale=180/range
   c.save()
@@ -113,8 +119,8 @@ export function createHud(camera,key) {
   camera.add(group)
   const left=panel(group,-1,'NETWORK',mint), right=panel(group,1,'NAV   /   XY',blue)
   const range=document.getElementById('range')
-  let state={},last=0,points
-  const update=()=>plot(right,state,Number(range.value),!last,points)
+  let state={},last=0,points,reset=false
+  const update=()=>plot(right,state,Number(range.value),!last,points,reset)
   range.onchange=update
   update()
   network(left,[],false)
@@ -131,9 +137,10 @@ export function createHud(camera,key) {
   }
   poll()
   return {
+    realign(value) {reset=value;update()},
     draw(d,map) {points=map;state=d;last=performance.now();update()},
     layout(xr) {
-      group.visible=document.getElementById('hud').checked
+      group.visible=reset||document.getElementById('hud').checked
       const scale=xr?1:Math.min(.78,camera.aspect*.52)
       group.scale.setScalar(scale)
       group.position.z=-1.18*(1-scale)

@@ -43,7 +43,16 @@ try:
                 raise AssertionError('Missing token accepted')
         req = Request(base+'state', headers={'Authorization':'Bearer '+token})
         assert json.load(urlopen(req, context=ctx))['demo']
-        print('PASS QR, TLS, authentication, demo')
+        event = Request(base+'xr-event',data=b'{"stage":"test","reason":""}')
+        try:
+            urlopen(event, context=ctx)
+        except HTTPError as exc:
+            assert exc.code == 403
+        else:
+            raise AssertionError('Unauthenticated XR report accepted')
+        event.add_header('Authorization','Bearer '+token)
+        assert urlopen(event, context=ctx).status == 204
+        print('PASS QR, TLS, authentication, demo, XR diagnostics')
 finally:
     signal.alarm(0)
     server.send_signal(signal.SIGINT)

@@ -2,6 +2,7 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Njord · 空間表示</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#e0eeff;background:radial-gradient(ellipse at 53% 50%,#143443,#07111c 72%);font:16px system-ui}
@@ -30,5 +31,29 @@ label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:
 <label>Yaw °<input id="yaw" type="number" step="any" value="0"></label></div>
 <button id="enter" disabled>没入型MRを開始</button>
 <span id="hint">WebXRを確認中…</span></footer>
-<script type="module" src="/scene.js"></script>
+<script type="module">
+const hint=document.getElementById('hint')
+let key=location.hash.slice(1)
+try {
+  if(key) sessionStorage.setItem('njordKey',key)
+  else key=sessionStorage.getItem('njordKey')||''
+} catch {}
+history.replaceState(null,'','/')
+let count=0
+function report(stage, error) {
+  if (count++ >= 30) return
+  const reason=String(error?.message||error||'').replaceAll(key||'\0','[redacted]').slice(0,240)
+  if (reason) hint.textContent=stage+' / '+reason
+  if(!document.querySelector('meta[name="xr-events"]'))return
+  fetch('/xr-event',{method:'POST',headers:{Authorization:'Bearer '+key},
+        body:JSON.stringify({stage,reason}),keepalive:true}).catch(()=>{})
+}
+window.addEventListener('error',e=>report('script',e.message))
+window.addEventListener('unhandledrejection',e=>report('promise',e.reason))
+report('page')
+try {
+  const {start}=await import('./scene.js')
+  await start(key,report)
+} catch(e) {report('load',e)}
+</script>
 </html>

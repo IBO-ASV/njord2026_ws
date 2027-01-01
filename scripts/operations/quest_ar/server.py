@@ -129,15 +129,37 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def authorized(self):
+        return secrets.compare_digest(self.headers.get('Authorization','').encode(), self.server.auth)
+
+    def do_POST(self):
+        if self.path != '/xr-event' or not self.authorized():
+            return self.send_error(403)
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 2048:
+                raise ValueError
+            event = json.loads(self.rfile.read(size))
+            stage, reason = event['stage'], event['reason']
+            if not isinstance(stage, str) or not isinstance(reason, str):
+                raise ValueError
+        except (KeyError, ValueError, TypeError, RecursionError):
+            return self.send_error(400)
+        print(f'[Quest XR] {stage[:48]!r} {reason[:240]!r}', file=sys.stderr, flush=True)
+        self.send_response(204)
+        self.end_headers()
+
     def do_GET(self):
         if self.path in ('/state', '/network', '/map'):
-            if not secrets.compare_digest(self.headers.get('Authorization','').encode(), self.server.auth):
+            if not self.authorized():
                 return self.send_error(403)
             snapshot = {'/state': self.server.snapshot, '/network': self.server.network, '/map': self.server.survey}[self.path]
             data = json.dumps(snapshot(), separators=(',', ':'), allow_nan=False).encode()
             mime = 'application/json'
         elif self.path in FILES:
             data = FILES[self.path].read_bytes()
+            if self.path == '/':
+                data = data.replace(b'<title>', b'<meta name="xr-events"><title>')
             mime = 'text/html' if self.path == '/' else 'text/javascript'
         else:
             return self.send_error(404)

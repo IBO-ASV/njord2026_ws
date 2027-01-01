@@ -2,11 +2,12 @@ import {createHud} from './hud.js'
 import * as T from './three.module.min.js'
 
 const $ = id => document.getElementById(id)
-const key = location.hash.slice(1)
-history.replaceState(null, '', '/')
-const renderer = new T.WebGLRenderer({alpha:true, antialias:true})
+export async function start(key,report) {
+const renderer = new T.WebGLRenderer({alpha:true, antialias:false, xrCompatible:true})
+renderer.domElement.addEventListener('webglcontextlost',()=>report('WebGL','描画を中断しました。ページを再読み込みしてください。'))
 renderer.setClearColor(0, 0)
 renderer.xr.enabled = true
+renderer.xr.setFramebufferScaleFactor(.8)
 renderer.xr.setReferenceSpaceType('local')
 document.body.append(renderer.domElement)
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(48, 1, .03, 500)
@@ -87,6 +88,7 @@ function visibility() {
 }
 document.querySelectorAll('input').forEach(el=>el.oninput=visibility)
 $('mode').onchange=()=>{ $('align').hidden = $('mode').value !== 'real' }
+let feedStatus
 async function poll() {
   try {
     const res = await fetch('/state',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(1500)})
@@ -102,9 +104,14 @@ async function poll() {
       $('mapControl').hidden=false
     }
     draw(d)
+    const status = d.survey?'survey':d.boat||d.cloud?.length||d.plan?.length||d.trail?.length?'live':'empty'
+    if (feedStatus!==status) report('data-'+status)
+    feedStatus=status
     last = performance.now()
     $('state').textContent = (mapPoints?'地図 '+mapPoints.length+' 点  /  ':'')+(d.demo?'DEMO  ·  ':'')+(d.boat?'船体位置あり':'船体位置なし')+'  /  '+(d.cloud?.length||0)+' 点'
   } catch (e) {
+    if(feedStatus!=='failed') report('data',e)
+    feedStatus='failed'
     $('state').textContent=e.message
   } finally { setTimeout(poll,200) }
 }
@@ -141,6 +148,7 @@ function align(pose) {
   }
   place=false
 }
+let firstFrame=false, reset=false
 const supported=await navigator.xr?.isSessionSupported('immersive-ar').catch(()=>false)
 $('enter').disabled=!supported
 $('hint').textContent=supported?'正面を向いて開始してください。トリガーで位置を合わせ直せます。':'3Dプレビューです。ARにはQuestのWebXR対応ブラウザとHTTPSまたはlocalhostが必要です。'
@@ -151,15 +159,34 @@ $('enter').onclick=async()=>{
   }
   let session
   try {
-    session=await navigator.xr.requestSession('immersive-ar')
+    report('request')
+    session=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['layers']})
+    report('session-'+session.environmentBlendMode)
     if (session.environmentBlendMode==='opaque') throw Error('パススルーを利用できません')
-    session.addEventListener('select',()=>{place=true})
-    session.addEventListener('end',()=>{place=false;preview()})
+    session.addEventListener('select',()=>{place=true;reset=false;hud.realign(false)})
+    session.addEventListener('end',()=>{
+      place=false
+      reset=false
+      hud.realign(false)
+      report('end')
+      if (firstFrame) $('hint').textContent='描画開始前にMRが終了しました。Groundの[Quest XR]ログを確認してください。'
+      requestAnimationFrame(preview)
+    })
     place=true
+    firstFrame=true
+    report('binding')
     await renderer.xr.setSession(session)
-    renderer.xr.getReferenceSpace().addEventListener('reset',()=>session.end())
+    report('ready')
+    renderer.xr.getReferenceSpace().addEventListener('reset',()=>{
+      // The old odom alignment is no longer valid. Wait for an explicit re-anchor.
+      reset=true
+      place=false
+      hud.realign(true)
+      report('reference-reset')
+    })
   } catch(e) {
-    if (session) await session.end()
+    report('XR',e)
+    if (session) await session.end().catch(()=>{})
     $('hint').textContent='ARを開始できません。'+e.message
   }
 }
@@ -167,11 +194,14 @@ preview()
 draw({})
 poll()
 renderer.setAnimationLoop((_,frame)=>{
-  if (frame && place) {
-    const pose=frame.getViewerPose(renderer.xr.getReferenceSpace())
-    if (pose) align(pose)
-  }
-  anchor.visible=!place && last>0 && performance.now()-last<3000 && (!frame || !!frame.getViewerPose(renderer.xr.getReferenceSpace()))
+  const pose=frame?.getViewerPose(renderer.xr.getReferenceSpace())
+  if (pose && place) align(pose)
+  anchor.visible=!reset && !place && last>0 && performance.now()-last<3000 && (!frame || !!pose)
   hud.layout(!!frame)
   renderer.render(scene,camera)
+  if (pose && firstFrame) {
+    firstFrame=false
+    report('rendered')
+  }
 })
+}
