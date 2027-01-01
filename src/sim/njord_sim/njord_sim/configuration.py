@@ -43,11 +43,11 @@ def configurations(task_id, directory):
         controller["FollowPath"] = yaml.safe_load(params.read_text())["controller_server"][
             "ros__parameters"
         ]["FollowPath"]
-    tracker = controller["FollowPath"]
-    tracker["CostCritic"]["consider_footprint"] = True  # Polygon footprint below.
-    dt = 1.0 / controller["controller_frequency"]
-    tracker["time_steps"] = round(tracker["time_steps"] * tracker["model_dt"] / dt)
-    tracker["model_dt"] = dt
+        tracker = controller["FollowPath"]
+        tracker["CostCritic"]["consider_footprint"] = True  # Polygon footprint below.
+        dt = 1.0 / controller["controller_frequency"]
+        tracker["time_steps"] = round(tracker["time_steps"] * tracker["model_dt"] / dt)
+        tracker["model_dt"] = dt
     controller["odom_topic"] = "/odometry/filtered/local"
     if docking:
         controller["general_goal_checker"]["xy_goal_tolerance"] = 0.15

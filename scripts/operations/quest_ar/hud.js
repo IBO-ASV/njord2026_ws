@@ -180,6 +180,10 @@ function missionActions(key,refresh) {
       text(label,x+12,y+42,29,enabled&&!busy?color:muted,true,w-22)
       if(enabled&&!busy) buttons.push({x,y,w,action,execution:m?.execution})
     }
+    const selectable=m?.state===0 && !ticket && ['se2','pp'].includes(d.tracker)
+    text(d.tracker?'通常航行':'受信待ち',20,273,26,muted,true,134)
+    button(155,233,268,(d.tracker==='se2'?'● ':'')+'X  SE2 FF+P','se2',selectable,blue)
+    button(435,233,265,(d.tracker==='pp'?'● ':'')+'Y  横移動PP','pp',selectable,blue)
     button(18,305,75,'◀','prev',tasks.length>1&&!ticket)
     button(475,305,75,'▶','next',tasks.length>1&&!ticket)
     button(565,305,135,'一覧更新','list',!ticket)
@@ -194,7 +198,9 @@ function missionActions(key,refresh) {
     button(486,377,214,active?'停止→手動':'手動に戻す',active?'stop':'manual',!!active||!!m&&control?.mode===1,'#ffad96')
     text(feedback||(!task?.enabled?'利用不可':!ready?'開始条件待ち':'開始要求が可能です'),24,479,25,white,false,665)
   }
-  return {draw,reset,click(x,y){
+  return {draw,reset,tracker(action){
+    if(buttons.some(b=>b.action===action)) send(action)
+  },click(x,y){
     const button=buttons.find(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+62)
     if(button) send(button.action,button.execution)
   }}
@@ -231,7 +237,7 @@ function mission(panel,d,offset,adjusting,actions) {
     }
     lines.push([label,line])
   }
-  const visible=actions?4:8
+  const visible=actions?3:8
   const max=Math.max(0,lines.length-visible), first=Math.min(Math.round(offset),max)
   text(c?.stop?'緊急停止':!m?'未受信':'右スティック ↕',431,52,26,c?.stop||!m?amber:mint,true,240)
   lines.slice(first,first+visible).forEach(([name,v],i)=>{
@@ -239,7 +245,7 @@ function mission(panel,d,offset,adjusting,actions) {
     text(v,253,106+i*49,26,white,false,430)
   })
   panel.c.fillStyle=mint
-  const h=actions?210:398
+  const h=actions?147:398
   panel.c.fillRect(697,76+h*first/lines.length,5,h*visible/lines.length)
   actions?.draw(panel,d)
   return max
@@ -415,6 +421,9 @@ export function createHud(camera,key) {
   }
   poll()
   return {
+    tracker(action) {
+      if(!adjusting && !reset && group.visible) actions?.tracker(action)
+    },
     adjust(value) {actions?.reset();adjusting=value;update()},
     scroll(y,dt) {
       const next=Math.max(0,Math.min(limit,scroll+y*dt*9))

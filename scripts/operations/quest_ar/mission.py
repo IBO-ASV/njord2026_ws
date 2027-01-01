@@ -6,7 +6,8 @@ import time
 
 from control_interfaces.srv import SetControlMode
 from mission_interfaces.srv import ListTasks, StartTask, StopTask
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
+from std_srvs.srv import SetBool
 
 
 class Mission:
@@ -16,8 +17,11 @@ class Mission:
         self.confirm = None
         self.pending = None
         self.clients = {kind: node.create_client(kind, topic) for kind, topic in (
+            (SetBool, '/mission/set_holonomic_pp'),
             (ListTasks, '/mission/list_tasks'), (StartTask, '/mission/start_task'),
             (StopTask, '/mission/stop_task'), (SetControlMode, '/control/set_mode'))}
+        node.create_subscription(Bool, '/mission/holonomic_pp',
+                                 lambda msg: feed.put('tracker', 'pp' if msg.data else 'se2'), 1)
         node.create_subscription(String, '/control/requirements', self.requirements, 1)
 
     def requirements(self, msg):
@@ -61,6 +65,12 @@ class Mission:
         action = request['action']
         task = request.get('task')
         mission = self.feed.snapshot().get('mission', {})
+        if action in ('se2', 'pp'):
+            if mission.get('state') != 0 or self.pending == self.feed.execution_count:
+                raise ValueError('IDLEで切り替えてください')
+            self.confirm = None
+            result = self.call(SetBool, data=action == 'pp')
+            return dict(accepted=result.success, message=result.message)
         if action == 'list':
             return dict(tasks=[dict(id=t.task_id, name=t.display_name,
                                     enabled=t.availability <= 1 and t.supports_auto_mode)

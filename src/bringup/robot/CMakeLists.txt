@@ -9,6 +9,7 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 find_package(sensor_msgs REQUIRED)
@@ -29,7 +30,7 @@ add_library(se2_docking_controller SHARED src/se2_docking_controller.cpp)
 target_compile_features(se2_docking_controller PUBLIC cxx_std_17)
 target_include_directories(se2_docking_controller PRIVATE include)
 ament_target_dependencies(se2_docking_controller
-  geometry_msgs nav_msgs nav2_core nav2_costmap_2d pluginlib rclcpp
+  geometry_msgs std_msgs nav_msgs nav2_core nav2_costmap_2d pluginlib rclcpp
   rclcpp_lifecycle tf2_ros tf2_geometry_msgs)
 pluginlib_export_plugin_description_file(nav2_core controller_plugin.xml)
 install(TARGETS se2_docking_controller LIBRARY DESTINATION lib)

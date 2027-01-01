@@ -5,7 +5,7 @@ role=${1:-}
 case "$role" in
   vessel) launch_file=agx_bringup.launch.py ;;
   ground) launch_file=ground_pc.launch.py ;;
-  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--rmw cyclonedds|fastdds] [--mr|--mr-adb|--mr-https HOST CERT KEY|--quest GROUND_IP|--no-quest] [--mission-control] [--pool25|--map FILE [--initial X Y Z YAW]] [launch arguments...]' >&2; exit 64 ;;
+  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--rmw cyclonedds|fastdds] [--mr|--mr-adb|--mr-https HOST CERT KEY|--quest GROUND_IP|--no-quest] [--mission-control] [--tracker-keys] [--pool25|--map FILE [--initial X Y Z YAW]] [launch arguments...]' >&2; exit 64 ;;
 esac
 shift
 rmw=cyclonedds
@@ -16,10 +16,12 @@ ar_pid=
 monitor_key=
 map_args=()
 commands=()
+tracker_keys=false
 quest_ip=
 if [[ $role == ground ]]; then quest_ip=192.168.1.1; mr=true; fi
 while (($#)); do
   case "$1" in
+    --tracker-keys) [[ $role == ground ]] || exit 64; tracker_keys=true; shift ;;
     --mission-control) commands=(--mission-control); shift ;;
     --mr) mr=true; shift ;;
     --mr-adb) mr=true; transport=(--adb); tls_check=(); shift ;;
@@ -79,6 +81,9 @@ else
   source "$(dirname -- "${BASH_SOURCE[0]}")/agx_dds.bash" "$role"
 fi
 cd "${workspace}"
+if $tracker_keys; then
+  exec /usr/bin/python3 -sB scripts/operations/tracker_keys.py
+fi
 launch=(ros2 launch robot "$launch_file" enable_critical_link:=false "$@")
 [[ -n $quest_ip ]] || exec "${launch[@]}"
 

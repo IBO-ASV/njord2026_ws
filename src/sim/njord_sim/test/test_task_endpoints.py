@@ -25,10 +25,13 @@ def test_sim_transit_matches_spline_and_controller_period(task, tmp_path):
         assert planner["use_final_approach_orientation"] is False
     server = config["controller_server"]["ros__parameters"]
     tracker = server["FollowPath"]
-    assert tracker["plugin"] == "nav2_mppi_controller::MPPIController"
-    assert tracker["model_dt"] * server["controller_frequency"] == pytest.approx(1)
-    assert tracker["CostCritic"]["consider_footprint"]
-    assert tracker["PathAlignCritic"]["use_path_orientations"]
+    if task == "task2":
+        assert tracker["plugin"] == "nav2_mppi_controller::MPPIController"
+        assert tracker["model_dt"] * server["controller_frequency"] == pytest.approx(1)
+        assert tracker["CostCritic"]["consider_footprint"]
+        assert tracker["PathAlignCritic"]["use_path_orientations"]
+    else:
+        assert tracker["plugin"] == "robot::TransitController"
     spline = config["smoother_server"]["ros__parameters"]["natural_cubic_spline"]
     assert spline["plugin"] == "natural_cubic_spline::NaturalCubicSplineSmoother"
     assert spline["use_tangent_yaw"]

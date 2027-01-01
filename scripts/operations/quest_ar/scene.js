@@ -388,7 +388,7 @@ function walk(frame,pose,dt) {
     return
   }
 }
-let adjusting=null, aHeld=false, bHeld=false
+let adjusting=null, aHeld=false, bHeld=false, trackerHeld=true
 const up=new T.Vector3(0,1,0), pivot=new T.Vector3()
 function finishAdjustment(cancel=false) {
   if (adjusting && cancel) {
@@ -398,7 +398,11 @@ function finishAdjustment(cancel=false) {
   adjusting=null
   hud.adjust(false)
 }
-function rightStick(frame,pose,dt) {
+function controllers(frame,pose,dt) {
+  const left=Array.from(frame.session.inputSources).find(s=>s.handedness==='left')?.gamepad
+  const xPressed=!!left?.buttons[4]?.pressed, yPressed=!!left?.buttons[5]?.pressed
+  if (!trackerHeld && xPressed!==yPressed && !adjusting) hud.tracker(xPressed?'se2':'pp')
+  trackerHeld=!left || xPressed || yPressed
   const pad=Array.from(frame.session.inputSources).find(s=>s.handedness==='right')?.gamepad
   if (!pad) {
     if (adjusting) finishAdjustment(true)
@@ -480,6 +484,7 @@ $('enter').onclick=async()=>{
       }
       reset=true
       place=false
+      trackerHeld=true
       hud.realign(true)
       report('reference-reset')
     })
@@ -498,7 +503,7 @@ renderer.setAnimationLoop((time,frame)=>{
   const pose=frame?.getViewerPose(renderer.xr.getReferenceSpace())
   if (pose && place) align(pose)
   anchor.visible=!reset && !place && last>0 && performance.now()-last<3000 && (!frame || !!pose)
-  if (pose) rightStick(frame,pose,dt)
+  if (pose) controllers(frame,pose,dt)
   if (pose && anchor.visible) walk(frame,pose,dt)
   layers.cloud.material.size=frame?8:3
   survey.material.size=frame?5:3

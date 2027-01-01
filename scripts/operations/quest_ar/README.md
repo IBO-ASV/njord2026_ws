@@ -16,6 +16,28 @@ Three.js は Ground PC から配信するため、現地で CDN への接続は�
 | 右上 | 前方 `/ground_video/image/compressed`、後方 `/ground_video/back_cam_jpeg/compressed` または `/ground_video/back_cam/image_raw` を約5 Hzで更新します。1秒以上新しい画像がなければ未受信と表示します。 |
 | 右下 | NAV / XY。俯瞰図に base_link の X・Y（m）と Yaw（度）を表示します。保存地図への照合または ROS の map 変換が有効な場合は map 基準、変換がない場合は odom 基準と明記します。LAT・LON（有効な GNSS 測位）、HDG（GNSS コンパスの北基準方位）、BAT（電池残量）。入力のない項目は「—」です。 |
 
+### 通常航行の追従方式を選ぶ
+
+Task 1・3・4 の通常航行では、Mission Manager の起動時に SE2 FF+P を選択します。変更は IDLE 中だけ受け付けます。選択は次のタスクにも引き継ぎますが、Mission Manager を再起動すると SE2 に戻ります。Task 2 の MPPI と着桟時の DockingSE2 は変わりません。
+
+| 操作 | SE2 FF+P | Holonomic Pure Pursuit |
+|---|---|---|
+| Quest の Mission Control | 「X SE2 FF+P」 | 「Y 横移動PP」 |
+| Quest 左コントローラ | X | Y |
+| Ground の専用端末 | 1 | 2 |
+
+Quest では次節の手順で Mission Control を有効にします。パネルの ● は Mission Manager が選択した方式を示します。位置合わせ中や AUTO 確認中は X・Y を使えません。
+
+Ground PC では別端末でリポジトリのルートから次のコマンドを実行します。Fast DDS を使う場合は起動時と同じ `--rmw fastdds` を追加してください。
+
+```bash
+scripts/operations/run_agx_pair.sh ground --tracker-keys
+```
+
+`Selected` を確認してからタスクを開始してください。専用端末は q で終了します。終了しても選択は変わりません。
+
+両方の操作は `/mission/set_holonomic_pp`（SetBool）を使用します。Mission Manager は選択を `/mission/holonomic_pp` に配信し、FollowPath は開始時の方式を再計画中も保持します。どちらの方式も予測した船体外形が障害物に重なると指令を拒否します。MPPI のように迂回用の速度候補は探索しないため、障害物の回避には大域経路の再計画が必要です。
+
 ### MR からタスクを送信する
 
 実艇に指令を送る場合だけ、Ground 起動時に `scripts/operations/run_agx_pair.sh ground --mission-control` を実行します。保存地図を使う場合は `--pool25` を追加します。デモと再生環境では操作できません。操作用 QR と URL を持つ人は AUTO 開始と停止を要求できるため、操作者以外に共有しないでください。

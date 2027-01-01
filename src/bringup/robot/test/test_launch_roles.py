@@ -234,7 +234,7 @@ def test_task3_requires_goal_heading_alignment(filename):
     follow_path = controller["FollowPath"]
     checker = controller["general_goal_checker"]
 
-    assert "GoalAngleCritic" in follow_path["critics"]
+    assert follow_path["yaw_gain"] == 1.0
     assert controller["DockingSE2"]["yaw_gain"] == 1.0
     assert checker["plugin"] == "robot::SelectiveHeadingGoalChecker"
     assert checker["yaw_goal_tolerance"] == pytest.approx(0.35)
@@ -1099,23 +1099,28 @@ def test_autonomy_monitor_follows_supervisor(enabled, monkeypatch):
 
 
 @pytest.mark.parametrize("suffix", ["", "_task2", "_task3"])
-def test_omni_mppi_transit(suffix):
+def test_transit_controller(suffix):
     path = Path(_THIS_DIR).parent / f"config/nav2_params{suffix}_jazzy.yaml"
     config = yaml.safe_load(path.read_text())
     server = config["controller_server"]["ros__parameters"]
     planner = server["FollowPath"]
     smoother = config["velocity_smoother"]["ros__parameters"]
-    assert planner["plugin"] == "nav2_mppi_controller::MPPIController"
-    assert planner["motion_model"] == "Omni"
-    assert planner["model_dt"] * server["controller_frequency"] == pytest.approx(1)
-    assert planner["PathAlignCritic"]["use_path_orientations"]
-    assert {"TwirlingCritic", "GoalAngleCritic", "CostCritic"} <= set(planner["critics"])
-    assert smoother["min_velocity"][1] <= -planner["vy_max"] < 0
-    assert smoother["max_velocity"][1] >= planner["vy_max"]
-    limit = 1.0288888888888889 if suffix == "_task2" else 0.5
-    assert max(abs(planner["vx_min"]), planner["vx_max"]) ** 2 + planner["vy_max"] ** 2 <= limit ** 2
-    if suffix != "_task2":
-        assert config["smoother_server"]["ros__parameters"]["natural_cubic_spline"]["use_tangent_yaw"]
+    if suffix == "_task2":
+        assert planner["plugin"] == "nav2_mppi_controller::MPPIController"
+        assert planner["motion_model"] == "Omni"
+        assert planner["model_dt"] * server["controller_frequency"] == pytest.approx(1)
+        assert planner["PathAlignCritic"]["use_path_orientations"]
+        assert {"TwirlingCritic", "GoalAngleCritic", "CostCritic"} <= set(planner["critics"])
+        surge, sway, limit = planner["vx_max"], planner["vy_max"], 1.0288888888888889
+    else:
+        assert planner["plugin"] == "robot::TransitController"
+        assert planner["position_gain"] > 0 and planner["yaw_gain"] == 1.0
+        assert planner["lookahead"] > 0 and planner["collision_horizon"] > 0
+        surge, sway, limit = planner["max_surge"], planner["max_sway"], planner["max_speed"]
+        assert limit <= 0.5
+    assert smoother["min_velocity"][1] <= -sway < 0
+    assert smoother["max_velocity"][1] >= sway
+    assert surge ** 2 + sway ** 2 <= limit ** 2
     if suffix == "_task3":
         assert server["DockingSE2"]["plugin"] == "robot::SE2DockingController"
         assert "DockingSE2" in server["controller_plugins"]

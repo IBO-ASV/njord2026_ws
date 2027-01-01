@@ -24,6 +24,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.task import Future
+from std_srvs.srv import SetBool
 from std_msgs.msg import Bool, Empty, Float64, String
 from visualization_msgs.msg import Marker, MarkerArray
 from waypoint_transformer import transform_waypoints
@@ -284,6 +285,9 @@ class MissionManager(Node):
         shares = {"waypoint_publisher": self._waypoint_share_path()}
         self._registry = TaskRegistry.from_file(registry_path, package_shares=shares)
 
+        self._holonomic_pp = False
+        self._tracker_pub = self.create_publisher(Bool, "/mission/holonomic_pp", _STATUS_QOS)
+        self.create_service(SetBool, "/mission/set_holonomic_pp", self._on_tracker)
         self._status_pub = self.create_publisher(MissionStatus, "/mission/status", _STATUS_QOS)
         self._last_result_pub = self.create_publisher(MissionStatus, "/mission/last_result", _STATUS_QOS)
         self._route_pub = self.create_publisher(NavPath, "/mission/plan", _STATUS_QOS)
@@ -439,6 +443,18 @@ class MissionManager(Node):
                 return self._action_result(code, message, execution_id)
             await self._action_tick
         return self._action_result(ResultCode.INTERNAL_ERROR, "ROS shutdown", execution_id)
+
+    def _on_tracker(self, request, response):
+        with self._lock:
+            if self._machine.snapshot.state != MissionState.IDLE:
+                response.success = False
+                response.message = "Switching requires IDLE"
+                return response
+            self._holonomic_pp = request.data
+            self._tracker_pub.publish(Bool(data=self._holonomic_pp))
+            response.success = True
+            response.message = "Holonomic PP" if self._holonomic_pp else "SE2 FF+P"
+            return response
 
     def _on_start(self, request, response):
         with self._lock:
@@ -1294,6 +1310,7 @@ class MissionManager(Node):
             self._last_transition = self.get_clock().now().to_msg()
             self._last_snapshot = self._machine.snapshot
         self._status_pub.publish(self._status_message())
+        self._tracker_pub.publish(Bool(data=self._holonomic_pp))
 
     def _publish_task_readiness(
         self, task_ready: bool, requirements_ready: bool, control_policy: str
