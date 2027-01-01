@@ -67,8 +67,11 @@ function draw(d) {
     obj.geometry.dispose()
     obj.geometry = new T.BufferGeometry().setFromPoints(d[name].map(xyz))
   }
-  if (!d.boat && mapPoints) center.set(0,0,0)
-  if (!d.boat) {
+  // The bounds of a single scan change even with a stationary LiDAR.
+  if (!d.boat && mapPoints) {
+    if (d.pool25) center.copy(xyz([12.933/2,24.907/2,0]))
+    else survey.geometry.boundingBox.getCenter(center)
+  } else if (!d.boat) {
     const layer = ['trail','plan','cloud'].find(k=>d[k]?.length)
     if (layer) {
       layers[layer].geometry.computeBoundingBox()
