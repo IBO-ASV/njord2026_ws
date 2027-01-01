@@ -2,8 +2,10 @@ import {createHud} from './hud.js'
 import * as T from './three.module.min.js'
 
 const $ = id => document.getElementById(id)
-export async function start(key,report) {
-const renderer = new T.WebGLRenderer({alpha:true, antialias:false, xrCompatible:true})
+export async function start(key,report,previewPoints) {
+const canvas=document.createElement('canvas')
+canvas.addEventListener('webglcontextcreationerror',e=>report('webgl-init',e.statusMessage))
+const renderer = new T.WebGLRenderer({canvas,alpha:true,antialias:false})
 renderer.domElement.addEventListener('webglcontextlost',()=>report('WebGL','描画を中断しました。ページを再読み込みしてください。'))
 renderer.setClearColor(0, 0)
 renderer.xr.enabled = true
@@ -112,9 +114,12 @@ async function poll() {
     if (!res.ok) throw Error(res.status===403?'QRコードを読み直してください':'受信停止')
     const d = await res.json()
     if(d.survey && !mapPoints) {
-      const response=await fetch('/map',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(5000)})
-      if(!response.ok) throw Error('地図の取得に失敗')
-      mapPoints=await response.json()
+      if (previewPoints) mapPoints=previewPoints
+      else {
+        const response=await fetch('/map',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(5000)})
+        if(!response.ok) throw Error('地図の取得に失敗')
+        mapPoints=await response.json()
+      }
       survey.geometry.setFromPoints(mapPoints.map(xyz))
       if (mapPoints[0]?.length===6) {
         const rgb=mapPoints.flatMap(p=>new T.Color().setRGB(p[3]/255,p[4]/255,p[5]/255,T.SRGBColorSpace).toArray())

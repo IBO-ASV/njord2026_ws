@@ -6,7 +6,12 @@
 <title>Njord · 空間表示</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#e0eeff;background:radial-gradient(ellipse at 53% 50%,#143443,#07111c 72%);font:16px system-ui}
-canvas{position:fixed;inset:0;z-index:-1}header,footer{display:flex;align-items:center;gap:15px;flex-wrap:wrap;padding:22px 3vw}
+body>canvas{position:fixed;inset:0;z-index:0}
+header,footer{position:relative;z-index:1}
+#lite{text-align:center;padding:1em}#lite canvas{display:block;width:min(90vw,85vh);margin:auto}
+details>div{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}
+summary{cursor:pointer;padding:10px}
+header,footer{display:flex;align-items:center;gap:15px;flex-wrap:wrap;padding:22px 3vw}
 header{background:linear-gradient(#07111cea,transparent)}b{letter-spacing:.16em}#state{color:#87f8de;margin-left:auto}
 footer{max-height:80vh;overflow:auto;position:fixed;bottom:0;width:100%;background:#07111ce0;border-top:1px solid #304858}
 input,select,button{accent-color:#66ecdd;font:inherit;border-radius:9px;border:1px solid #496171;padding:10px;color:white;background:#102533}
@@ -15,7 +20,13 @@ label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:
 [hidden]{display:none}#align,#seed{display:flex;gap:8px;flex-wrap:wrap}#seed[hidden],#align[hidden]{display:none}
 </style>
 <header><b>NJORD / AR</b><span id="frame">odom</span><span id="state">接続中…</span></header>
+<main id="lite" hidden><h2>Njord · 地図プレビュー</h2>
+<canvas width="900" height="420"></canvas>
+<p role="alert" id="failure"></p><button id="load">3D画面を開く</button></main>
 <footer>
+<button id="enter" disabled>没入型MRを開始</button>
+<select aria-label="表示方式" id="mode"><option value="real">360° MR・実寸 1:1</option><option value="mini">ミニマップ 1:30</option></select>
+<details><summary>位置合わせ・表示設定</summary><div>
 <label><input type="checkbox" id="hud" checked>追従パネル</label>
 <select id="range" aria-label="俯瞰図の半径"><option value="15">15 m</option><option value="30" selected>30 m</option><option value="100">100 m</option></select>
 <label style="color:#c3afff" id="mapControl" hidden><input type="checkbox" id="survey" checked>地図</label>
@@ -23,7 +34,6 @@ label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:
 <label style="color:#7bffb8"><input type="checkbox" id="plan" checked>予定航路</label>
 <label style="color:#ffb15c"><input type="checkbox" id="trail" checked>航跡</label>
 <label>不透明度<input id="opacity" type="range" min="10" max="95" value="45"></label>
-<select aria-label="表示方式" id="mode"><option value="real">360° MR・実寸 1:1</option><option value="mini">ミニマップ 1:30</option></select>
 <div id="seed" hidden>点群照合の初期値（地図上の odom 原点）
 <label>X m<input id="sx" type="number" step="any"></label>
 <label>Y m<input id="sy" type="number" step="any"></label>
@@ -36,17 +46,19 @@ label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:
 <label>X m<input id="x" type="number" step="any" value="0"></label>
 <label>Y m<input id="y" type="number" step="any" value="0"></label>
 <label>Z m<input id="z" type="number" step="any" value="1.6"></label>
-<label>Yaw °<input id="yaw" type="number" step="any" value="0"></label></div>
-<button id="enter" disabled>没入型MRを開始</button>
+<label>Yaw °<input id="yaw" type="number" step="any" value="0"></label></div></div></details>
 <span id="hint">WebXRを確認中…</span></footer>
 <script type="module">
 const hint=document.getElementById('hint')
 let key=location.hash.slice(1)
+let lite=key.startsWith('lite/')
+if(lite) key=key.slice(5)
 try {
   if(key) sessionStorage.setItem('njordKey',key)
   else key=sessionStorage.getItem('njordKey')||''
 } catch {}
-history.replaceState(null,'','/')
+history.replaceState(null,'',lite?'/#lite/':'/')
+window.addEventListener('hashchange',()=>location.reload())
 let count=0
 function report(stage, error) {
   if (count++ >= 30) return
@@ -59,9 +71,73 @@ function report(stage, error) {
 window.addEventListener('error',e=>report('script',e.message))
 window.addEventListener('unhandledrejection',e=>report('promise',e.reason))
 report('page')
-try {
-  const {start}=await import('./scene.js')
-  await start(key,report)
-} catch(e) {report('load',e)}
+if(!lite) {
+  try {
+    const status=await fetch('/state',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(3000)})
+    if (status.ok) lite=!!(await status.json()).survey
+  } catch(e) {report('initial-state',e)}
+}
+let previewPoints
+const main=document.getElementById('lite'), footer=document.querySelector('footer')
+const state=document.getElementById('state')
+const button=document.getElementById('load')
+async function showMap() {
+  report('lite')
+  state.textContent='地図を取得中…'
+  main.hidden=false
+  footer.hidden=true
+  if (previewPoints) return
+  button.disabled=true
+  try {
+    const res=await fetch('/map',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(7000)})
+    if (!res.ok) throw Error(res.status===403?'QRコードを読み直してください':'地図を取得できません')
+    const points=await res.json()
+    const ctx=main.querySelector('canvas').getContext('2d')
+    const xs=points.map(p=>p[0]), ys=points.map(p=>p[1])
+    if(!points.length) throw Error('地図が未設定です。3D画面で受信状態を確認してください。')
+    document.getElementById('frame').textContent='MAP'
+    // Keep isolated returns from shrinking the preview.
+    const bounds=a=>{
+      a.sort((a,b)=>a-b)
+      const lo=a[Math.floor(a.length*.01)], hi=a[Math.floor(a.length*.99)]
+      return [(hi+lo)/2,hi-lo]
+    }
+    const [x0,w]=bounds(xs),[y0,h]=bounds(ys)
+    const scale=Math.min(380/Math.max(w,1),860/Math.max(h,1))
+    ctx.fillStyle='#83e8ef'
+    for (const [x,y] of points) {
+      ctx.fillRect(450-(y-y0)*scale,210-(x-x0)*scale,2,2)
+    }
+    state.textContent='接続済み · 地図 '+points.length+' 点'
+    previewPoints=points
+    report('lite-map')
+  } catch(e) {state.textContent=e.message; report('lite-error',e)}
+  button.disabled=false
+}
+async function load3d() {
+  hint.textContent='3Dを読み込み中…'
+  button.disabled=true
+  main.hidden=true
+  footer.hidden=false
+  state.textContent='3Dを読み込み中…'
+  report('load-3d')
+  try {
+    const {start}=await import('./scene.js')
+    await start(key,report,previewPoints)
+  } catch(e) {
+    report('load',e)
+    await showMap()
+    state.textContent='3Dを開始できません'
+    document.getElementById('failure').textContent=/WebGL/i.test(e.message)
+      ? 'WebGLを開始できません。ほかの3Dタブを閉じて再試行してください。'
+      : e.message
+    button.disabled=false
+    button.textContent='3Dを再試行'
+    if (!/WebGL context/i.test(e.message)) button.onclick=()=>location.reload()
+  }
+}
+button.onclick=load3d
+if (lite) await showMap()
+else await load3d()
 </script>
 </html>
