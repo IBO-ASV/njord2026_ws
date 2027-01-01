@@ -84,10 +84,11 @@ planner_server:
     use_sim_time: false
     planner_plugins: ["GridBased"]
     GridBased:
-      plugin: "nav2_navfn_planner::NavfnPlanner" # 最もシンプルなA*プランナー
+      plugin: "nav2_navfn_planner::NavfnPlanner"
       tolerance: 1.0
-      use_astar: false
+      use_astar: true
       allow_unknown: true
+      use_final_approach_orientation: false
 
 # --- Costmap (障害物地図) の設定 ---
 local_costmap:

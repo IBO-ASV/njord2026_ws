@@ -18,6 +18,11 @@ from visualization_msgs.msg import Marker, MarkerArray
 def test_sim_transit_matches_spline_and_controller_period(task, tmp_path):
     nav, _, _ = configurations(task, tmp_path)
     config = yaml.safe_load(Path(nav).read_text())
+    if task != "task2":
+        planner = config["planner_server"]["ros__parameters"]["GridBased"]
+        assert planner["plugin"] == "nav2_navfn_planner::NavfnPlanner"
+        assert planner["use_astar"] is True
+        assert planner["use_final_approach_orientation"] is False
     server = config["controller_server"]["ros__parameters"]
     tracker = server["FollowPath"]
     assert tracker["plugin"] == "nav2_mppi_controller::MPPIController"

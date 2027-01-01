@@ -215,13 +215,16 @@ def test_resident_nav2_profile_is_selected_by_role_bringup():
     assert "changed by Mission Manager" in nav2_source
 
 
-def test_task1_navfn_plugin_uses_jazzy_pluginlib_type_name():
-    params = yaml.safe_load(
-        (Path(_LAUNCH_DIR).parents[0] / "config" / "nav2_params_jazzy.yaml").read_text()
-    )
+@pytest.mark.parametrize("filename", ["nav2_params_jazzy.yaml", "nav2_params_task3_jazzy.yaml"])
+def test_transit_astar_and_spline_keep_goal_yaw(filename):
+    params = yaml.safe_load((Path(_LAUNCH_DIR).parents[0] / "config" / filename).read_text())
     planner = params["planner_server"]["ros__parameters"]["GridBased"]
-
     assert planner["plugin"] == "nav2_navfn_planner::NavfnPlanner"
+    assert planner["use_astar"] is True
+    assert planner["use_final_approach_orientation"] is False
+    spline = params["smoother_server"]["ros__parameters"]["natural_cubic_spline"]
+    assert spline["plugin"] == "natural_cubic_spline::NaturalCubicSplineSmoother"
+    assert spline["use_tangent_yaw"] is True
 
 
 @pytest.mark.parametrize("filename", ["nav2_params_task3_jazzy.yaml"])

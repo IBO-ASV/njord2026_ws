@@ -105,21 +105,17 @@ controller_server:
       heading_required_goal_tolerance: 1.0
 
 # ─── PLANNER ─────────────────────────────────────────────────────────────────
-# ThetaStarPlanner: holonomic planner that generates straight-line paths
-# between waypoints. Unlike SmacPlannerHybrid/DUBIN (which produces Dubins
-# curves for car-like robots), ThetaStar treats the robot as holonomic and
-# allows movement in any direction — ideal for an omni-directional ASV.
 planner_server:
   ros__parameters:
     expected_planner_frequency: 10.0
     use_sim_time: false
     planner_plugins: ["GridBased"]
     GridBased:
-      plugin: "nav2_theta_star_planner::ThetaStarPlanner"
-      how_many_corners: 8        # 8-connected grid (diagonal movement allowed)
-      w_euc_cost: 1.0            # Euclidean distance weight
-      w_traversal_cost: 2.0      # Costmap traversal weight
-      w_heuristic_cost: 1.0      # Heuristic weight
+      plugin: "nav2_navfn_planner::NavfnPlanner"
+      tolerance: 0.0
+      use_astar: true
+      allow_unknown: true
+      use_final_approach_orientation: false
 
 # ─── LOCAL COSTMAP ───────────────────────────────────────────────────────────
 local_costmap:
