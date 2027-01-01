@@ -2,6 +2,7 @@
 import argparse
 import json
 import hashlib
+from ipaddress import IPv4Address
 from http.client import HTTPConnection, HTTPException
 import math
 import os
@@ -52,7 +53,7 @@ class Feed:
         return data
 
 
-def subscribe(feed, survey=None):
+def subscribe(feed, survey=None, sim=False):
     import numpy as np
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
@@ -191,6 +192,24 @@ def subscribe(feed, survey=None):
             feed.put('attitude',[q.x,q.y,q.z,q.w])
             feed.put('boat', [p.x,p.y,p.z,yaw])
 
+    if sim:
+        from nav_msgs.msg import Path as NavPath, Odometry
+
+        def path(name, msg):
+            if msg.header.frame_id in ('map', 'odom'):
+                points = [p.pose.position for p in msg.poses[::max(1, math.ceil(len(msg.poses)/1200))]]
+                feed.put(name, [[p.x, p.y, .12] for p in points if math.isfinite(p.x+p.y)])
+
+        listen(NavPath, '/sim/estimated_path', lambda msg: path('trail', msg))
+        def opponent(msg):
+            p, q = msg.pose.pose.position, msg.pose.pose.orientation
+            feed.put('opponent', [p.x, p.y, .3, 2*math.atan2(q.z, q.w)])
+
+        listen(Odometry, '/sim/truth/opponent', opponent)
+        listen(NavPath, '/planned_path_pruned', lambda msg: path('task2Plan', msg))
+        listen(NavPath, '/plan', lambda msg: path('plan', msg))
+        listen(Odometry, '/sim/physics/odom', lambda msg: feed.put('physics', True))
+        listen(PointCloud2, '/sim_obstacles', lambda msg: update('cloud', msg))
     for key, topic in [('cloud','/gui/livox/splat_map'), ('plan','/planned_path_marker'),
                        ('trail','/actual_path_marker')]:
         node.create_subscription(PointCloud2 if key == 'cloud' else Marker, topic,
@@ -248,6 +267,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(event,dict):
                     return self.send_error(400)
                 try:
+                    if (getattr(self.server, 'sim', False) and event.get('action') not in ('stop','manual','dismiss')
+                            and not self.server.snapshot().get('physics')):
+                        raise ValueError('シミュレーションの起動待ち')
                     reply = self.server.commands.command(event)
                 except ValueError as exc:
                     reply = dict(error=str(exc))
@@ -310,6 +332,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in FILES:
             data = FILES[self.path].read_bytes()
             if self.path == '/':
+                if getattr(self.server, 'sim', False):
+                    data = data.replace(b'<title>', b'<meta name="sim-vr"><title>')
+                    data = data.replace(b'NJORD / AR', b'NJORD / SIM VR').replace(b'MR', b'VR')
                 if self.server.commands:
                     data = data.replace(b'<title>', b'<meta name="mission-control"><title>')
                 print('[Quest HTTP] page requested', file=sys.stderr)
@@ -339,10 +364,10 @@ def reverse(*options):
 
 
 def wifi_certificate():
-    host = '192.168.1.1'
+    host = str(IPv4Address(os.getenv('NJORD_QUEST_IP', '192.168.1.1')))
     folder = Path.home() / '.config/njord/quest-ar'
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    pem = folder / 'wifi.pem'
+    pem = folder / ('wifi.pem' if host == '192.168.1.1' else f'wifi-{host}.pem')
     if not pem.exists() or subprocess.run(
             ['openssl', 'x509', '-in', pem, '-noout', '-checkend', '86400'],
             stdout=subprocess.DEVNULL).returncode:
@@ -366,6 +391,7 @@ def wifi_certificate():
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument('--sim-vr', action='store_true')
     parser.add_argument('--mission-control', action='store_true')
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--port', type=int, default=8770)
@@ -378,6 +404,14 @@ def main():
     mode.add_argument('--usb', '--adb', action='store_true')
     mode.add_argument('--https', nargs=3, metavar=('HOST','CERT','KEY'))
     args = parser.parse_args()
+    if args.sim_vr:
+        if os.getenv("ROS_STATIC_PEERS"):
+            IPv4Address(os.environ["ROS_STATIC_PEERS"])  # Single explicitly paired simulation host.
+        if (args.demo or args.map or args.mission_control or os.getenv("ROS_DOMAIN_ID") != "116"
+                or os.getenv("ROS_AUTOMATIC_DISCOVERY_RANGE") != "LOCALHOST"
+                or os.getenv("CYCLONEDDS_URI")
+                or os.getenv("RMW_IMPLEMENTATION") != "rmw_cyclonedds_cpp"):
+            parser.error("Use run_quest_sim.sh for isolated simulation")
     if args.mission_control and (args.demo or os.getenv("ROS_DOMAIN_ID") != "126" or not (args.wifi or args.https or args.usb)):
         parser.error("Mission Control requires a live Ground session on domain 126")
     if args.initial and (not args.map or args.demo):
@@ -400,12 +434,13 @@ def main():
             ctx.load_cert_chain(*args.https[1:])
             server.socket = ctx.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
         feed = Feed()
+        server.sim = args.sim_vr
         server.images = feed.images
         server.commands = None
         if not args.demo:
             import rclpy
-            node, listener = subscribe(feed, survey)
-            if args.mission_control:
+            node, listener = subscribe(feed, survey, args.sim_vr)
+            if args.mission_control or args.sim_vr:
                 from mission import Mission
                 server.commands = Mission(node,feed)
         server.survey = lambda: survey.preview if survey else []
@@ -432,6 +467,20 @@ def main():
             server.snapshot = snapshot
         else:
             server.snapshot = demo if args.demo else feed.snapshot
+        if args.sim_vr:
+            from njord_sim.scenario import dock_segments, scenario
+            world = scenario("harbor")
+            harbor = dict(buoys=world.buoys, walls=[line for d in world.docks for line in dock_segments(d)])
+            def sim_snapshot():
+                data = feed.snapshot()
+                task2_path = data.pop('task2Plan', [])
+                if data.get('mission', {}).get('task') == 'task2':
+                    data['plan'] = task2_path
+                else:
+                    data.pop('opponent', None)
+                return dict(data, harbor=harbor)
+
+            server.snapshot = sim_snapshot
         server.splats = survey.splats if survey else b''
         server.network = lambda: monitor_links(args.network_port, network_key) if args.network_port else []
         token = secrets.token_urlsafe(24)

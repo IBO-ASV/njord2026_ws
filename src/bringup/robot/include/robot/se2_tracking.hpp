@@ -14,6 +14,7 @@ struct TrackingLimits
   double position_gain{0.8}, yaw_gain{1.2};
 };
 // World-frame reference velocity; output is in the vessel's current body frame.
+inline Command constrain(Command result, Command previous, double dt, const TrackingLimits & limits);
 inline Command track(
   State current, State reference, Command feedforward, Command previous,
   double dt, const TrackingLimits & limits)
@@ -24,6 +25,10 @@ inline Command track(
     std::cos(current.yaw) * wx + std::sin(current.yaw) * wy,
     -std::sin(current.yaw) * wx + std::cos(current.yaw) * wy,
     feedforward.yaw + limits.yaw_gain * angle(reference.yaw - current.yaw)};
+  return constrain(result, previous, dt, limits);
+}
+inline Command constrain(Command result, Command previous, double dt, const TrackingLimits & limits)
+{
   const double speed = std::hypot(result.x, result.y);
   if (speed > limits.speed && speed > 0.0) {
     result.x *= limits.speed / speed;

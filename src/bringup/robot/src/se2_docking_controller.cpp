@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "pluginlib/class_loader.hpp"
 #include "mission_interfaces/msg/transit_config.hpp"
 #include <cmath>
 #include <memory>
@@ -48,6 +49,32 @@ public:
       lookahead_ = param("lookahead", 1.0);
       sway_limit_ = param("max_sway", 0.21);
       forward_limit_ = param("max_surge", 0.45);
+      loader_ = std::make_unique<pluginlib::ClassLoader<nav2_core::Controller>>(
+        "nav2_core", "nav2_core::Controller");
+      mppi_ = loader_->createSharedInstance("nav2_mppi_controller::MPPIController");
+      const auto ns = name + ".MPPI";
+      auto option = [&](const std::string & key, auto value) {
+          if (!node_->has_parameter(ns + "." + key)) {node_->declare_parameter(ns + "." + key, value);}
+        };
+      const double hz = node_->get_parameter("controller_frequency").as_double();
+      option("motion_model", std::string("Omni"));
+      option("model_dt", 1.0 / hz);
+      option("time_steps", static_cast<int>(std::round(2.5 * hz)));
+      option("batch_size", 512);
+      option("vx_max", forward_limit_);
+      option("vx_min", -0.1);
+      option("vy_max", sway_limit_);
+      option("wz_max", limits_.yaw_rate);
+      option("ax_max", limits_.acceleration);
+      option("ax_min", -limits_.acceleration);
+      option("ay_max", limits_.acceleration);
+      option("az_max", limits_.yaw_acceleration);
+      option("critics", std::vector<std::string>{"ConstraintCritic", "CostCritic", "GoalCritic",
+        "GoalAngleCritic", "PathAlignCritic", "PathFollowCritic", "TwirlingCritic"});
+      option("PathAlignCritic.use_path_orientations", true);
+      option("CostCritic.consider_footprint", costmap_->getRobotFootprint().size() >= 3 &&
+        !costmap_->getUseRadius());
+      mppi_->configure(parent, ns, tf, costmap);
       pending_.reference_speed = reference_speed_;
       pending_.position_gain = limits_.position_gain;
       pending_.yaw_gain = limits_.yaw_gain;
@@ -55,6 +82,7 @@ public:
       selection_ = node_->create_subscription<TransitConfig>(
         "/mission/transit_config", rclcpp::QoS(1).transient_local(),
         [this](TransitConfig::ConstSharedPtr msg) {
+          if (msg->mode != "se2" && msg->mode != "pp" && msg->mode != "mppi") {return;}
           if (!(msg->reference_speed >= 0.05 && msg->reference_speed <= 0.45 &&
             msg->position_gain >= 0.1 && msg->position_gain <= 2.0 &&
             msg->yaw_gain >= 0.1 && msg->yaw_gain <= 2.0 &&
@@ -72,15 +100,15 @@ public:
     error_pub_ = node_->create_publisher<geometry_msgs::msg::TwistStamped>(
       transit_ ? "~/transit_tracking_error" : "~/docking_tracking_error", 10);
   }
-  void activate() override {target_pub_->on_activate(); error_pub_->on_activate();}
-  void deactivate() override {target_pub_->on_deactivate(); error_pub_->on_deactivate();}
-  void cleanup() override {reset(); selection_.reset(); path_.clear(); target_pub_.reset(); error_pub_.reset();}
+  void activate() override {if (mppi_) {mppi_->activate();} target_pub_->on_activate(); error_pub_->on_activate();}
+  void deactivate() override {if (mppi_) {mppi_->deactivate();} target_pub_->on_deactivate(); error_pub_->on_deactivate();}
+  void cleanup() override {reset(); if (mppi_) {mppi_->cleanup(); mppi_.reset();} selection_.reset(); path_.clear(); target_pub_.reset(); error_pub_.reset();}
   void setSpeedLimit(const double & value, const bool & percentage) override
   {
     speed_limit_ = value <= 0.0 ? limits_.speed :
       std::min(limits_.speed, percentage ? limits_.speed * value / 100.0 : value);
   }
-  void reset() override {tracking_ = initialized_ = false;}
+  void reset() override {if (selected_mppi_ && mppi_) {mppi_->reset();} tracking_ = initialized_ = false;}
   void setPlan(const nav_msgs::msg::Path & path) override
   {
     if (path.poses.size() < (transit_ ? 1u : 2u) || path.header.frame_id.empty()) {
@@ -89,12 +117,17 @@ public:
     // Nav2 may replace the path repeatedly during a single FollowPath action.
     if (transit_ && !tracking_) {
       std::lock_guard<std::mutex> lock(config_mutex_);
-      selected_pp_ = pending_.holonomic_pp;
+      selected_pp_ = pending_.mode == "pp";
+      selected_mppi_ = pending_.mode == "mppi";
       reference_speed_ = pending_.reference_speed;
       limits_.position_gain = pending_.position_gain;
       limits_.yaw_gain = pending_.yaw_gain;
       lookahead_ = pending_.lookahead;
       tracking_ = true;
+    }
+    if (selected_mppi_) {
+      mppi_->setPlan(path);
+      mppi_->setSpeedLimit(std::min(reference_speed_, speed_limit_), false);
     }
     path_ = path.poses;
     frame_ = path.header.frame_id;
@@ -116,7 +149,7 @@ public:
   }
   geometry_msgs::msg::TwistStamped computeVelocityCommands(
     const geometry_msgs::msg::PoseStamped & pose,
-    const geometry_msgs::msg::Twist & velocity, nav2_core::GoalChecker *) override
+    const geometry_msgs::msg::Twist & velocity, nav2_core::GoalChecker * checker) override
   {
     if (path_.empty()) {throw nav2_core::InvalidPath("No docking reference");}
     const auto now = node_->now();
@@ -124,6 +157,23 @@ public:
     if (!initialized_) {previous_ = {velocity.linear.x, velocity.linear.y, velocity.angular.z};}
     last_time_ = now;
     initialized_ = true;
+    if (selected_mppi_) {
+      auto output = mppi_->computeVelocityCommands(pose, velocity, checker);
+      auto & v = output.twist;
+      auto limits = limits_;
+      limits.speed = std::min(reference_speed_, speed_limit_);
+      auto cmd = constrain({v.linear.x, v.linear.y, v.angular.z}, previous_, dt, limits);
+      cmd.y = std::clamp(cmd.y, -sway_limit_, sway_limit_);
+      if (!std::isfinite(cmd.x + cmd.y + cmd.yaw) || !safe(pose, cmd)) {
+        previous_ = {};
+        throw nav2_core::NoValidControl("Unsafe MPPI command");
+      }
+      previous_ = cmd;
+      v.linear.x = cmd.x;
+      v.linear.y = cmd.y;
+      v.angular.z = cmd.yaw;
+      return output;
+    }
     geometry_msgs::msg::PoseStamped local;
     try {
       auto input = pose;
@@ -286,6 +336,9 @@ private:
   std::vector<double> distances_;
   std::string frame_;
   const bool transit_;
+  std::unique_ptr<pluginlib::ClassLoader<nav2_core::Controller>> loader_;
+  std::shared_ptr<nav2_core::Controller> mppi_;
+  bool selected_mppi_{false};
   bool selected_pp_{false}, tracking_{false};
   using TransitConfig = mission_interfaces::msg::TransitConfig;
   std::mutex config_mutex_;

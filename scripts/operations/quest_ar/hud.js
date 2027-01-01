@@ -127,7 +127,7 @@ function missionActions(key,refresh) {
   let tasks=[], index=0, ticket=null, busy=false, feedback='一覧を更新してください'
   let buttons=[], generation=0, dropdown=false, details=false, edit=null
   let fields=[], config=null
-  const labels={se2:'SE2 FF+P',pp:'Holonomic PP'}
+  const labels={se2:'SE2 FF+P',pp:'Holonomic PP',mppi:'Nav2 MPPI'}
   const captions={reference_speed:'巡航速度',position_gain:'位置ゲイン',yaw_gain:'方位ゲイン',lookahead:'先読み距離'}
   const bounds={reference_speed:[0.05,0.45,'m/s'],position_gain:[0.1,2,'1/s'],
     yaw_gain:[0.1,2,'1/s'],lookahead:[0.25,3,'m']}
@@ -213,6 +213,7 @@ function missionActions(key,refresh) {
     if(dropdown) {
       button(155,301,384,'SE2 FF+P','se2',selectable)
       button(155,369,384,'Holonomic PP','pp',selectable)
+      button(155,437,384,'Nav2 MPPI','mppi',selectable)
       return
     }
     button(18,305,75,'◀','prev',tasks.length>1&&!ticket)
@@ -246,6 +247,7 @@ function missionActions(key,refresh) {
     text('FollowPath:',23,107,26,mint,true)
     let row=124
     for(const name of Object.keys(bounds)){
+      if(config.mode==='mppi' && name!=='reference_speed') continue
       if(name==='position_gain' && config.mode==='pp') continue
       const value=edit?.name===name ? edit.value+(edit.typing?'▏':'') : config.values[name]
       box(20,row,410,name+':  '+value,name,edit?.name===name?mint:white)
@@ -399,7 +401,7 @@ function toolbar(camera,distance,top,front) {
   mesh.renderOrder=1010
   mesh.visible=false
   camera.add(mesh)
-  const buttons=[['再位置合わせ',0,325],['近く',325,490],['遠く',490,655],['MR終了',655,900]]
+  const buttons=[['再位置合わせ',0,325],['近く',325,490],['遠く',490,655],['終了',655,900]]
   const ray=new T.Matrix4(), point=new T.Vector3(), dir=new T.Vector3()
   const beams=['left','right'].map((side,i)=>{
     const mat=new T.MeshBasicMaterial({color:i?blue:mint,transparent:true,opacity:.85,depthTest:false,depthWrite:false})

@@ -18,7 +18,8 @@ from njord_sim.scenario import scenario, TASKS
 
 def launch(context):
     task = LaunchConfiguration("task").perform(context)
-    if task == "task2":
+    with_task2 = task == "harbor" and LaunchConfiguration("with_task2").perform(context) == "true"
+    if task == "task2" or with_task2:
         from njord_sim.dependencies import require_task2_python
         require_task2_python()
     model = LaunchConfiguration("model").perform(context)
@@ -28,7 +29,7 @@ def launch(context):
     directory = LaunchConfiguration("config_dir").perform(context) or tempfile.mkdtemp(
         prefix="njord_sim_"
     )
-    nav, policy, registry = configurations(task, directory)
+    nav, policy, registry = configurations(task, directory, with_task2)
     s = scenario(task)
 
     def include(package, file, args={}):
@@ -38,14 +39,13 @@ def launch(context):
         )
 
     nodes = [
-        Node(package="mission_manager", executable="course_editor_node",
-             parameters=[{"sim_task": task}], output="screen"),
         Node(
             package="njord_sim",
             executable="environment",
             parameters=[
                 {
                     "task": task,
+                    "with_task2": with_task2,
                     "model": model,
                     "noise": noise,
                     "seed": seed,
@@ -68,7 +68,7 @@ def launch(context):
             package="mission_manager",
             executable="mission_manager_node",
             parameters=[
-                {"active_nav2_profile": s.task.nav2_profile, "registry_file": registry}
+                {"active_nav2_profile": "task3" if task == "harbor" else s.task.nav2_profile, "registry_file": registry}
             ],
             output="screen",
         ),
@@ -89,11 +89,17 @@ def launch(context):
         ),
         include("status_lights", "status_lights.launch.py"),
     ]
-    if task.startswith("task1") or task == "task4":
+    if task != "harbor":
+        nodes.append(Node(package="mission_manager", executable="course_editor_node",
+                          parameters=[{"sim_task": task}], output="screen"))
+    for wall_task in (("task1", "task4") if task == "harbor" else (task,)):
+        if not (wall_task.startswith("task1") or wall_task == "task4"):
+            continue
         nodes.append(
             Node(
                 package="buoy_obstacle_publisher",
                 executable="cardinal_wall_publisher",
+                name=wall_task + "_cardinal_wall" if task == "harbor" else None,
                 parameters=[
                     {
                         "map_frame": "odom",
@@ -105,10 +111,10 @@ def launch(context):
                         "true_north_heading_topic": "/sensor/vehicle_gnss/compass/raw",
                         "true_north_confirmations_required": 3,
                         "wall_enable_topic": "/task4/buoy_wall_enable"
-                        if task == "task4"
+                        if wall_task == "task4"
                         else "/task1/cardinal_wall_enable",
                         "retirement_heading_topic": "/task4/gps14_to_gps16_heading"
-                        if task == "task4"
+                        if wall_task == "task4"
                         else "/task1/gps3_to_gps4_heading",
                         "retire_passed_cardinal_walls_from_base_pose": True,
                         "retirement_margin_m": 1.0,
@@ -129,10 +135,10 @@ def launch(context):
                 },
             )
         )
-    if task == "task2":
+    if task == "task2" or with_task2:
         from njord_sim.task2 import nodes as task2_nodes
 
-        nodes.extend(task2_nodes(directory, seed))
+        nodes.extend(task2_nodes(directory, seed, "Task2MPPI" if with_task2 else "FollowPath"))
     if model == "mmg":
         import shutil
         plant_config = LaunchConfiguration("mmg_config").perform(context) or str(Path(share("dutyed_tf_pub_with_disturbance"))/"config/node_config.yaml")
@@ -159,6 +165,7 @@ def launch(context):
                                 ))
                             ],
                             "thruster_force_sign": [1.0, 1.0, 1.0, 1.0],
+                            **{key: float(LaunchConfiguration(key).perform(context)) for key in WEATHER},
                             "disturbance.seed": seed,
                             "disturbance.sigma_u": 0.12 if disturbance else 0.0,
                             "disturbance.sigma_v": 0.12 if disturbance else 0.0,
@@ -187,16 +194,22 @@ def launch(context):
     return nodes
 
 
+WEATHER = {"wind_speed_mps": "0.0", "wind_direction_rad": "0.0", "wave_force_n": "0.0",
+           "wave_period_s": "3.0", "wave_direction_rad": "1.57"}
+
+
 def generate_launch_description():
     return LaunchDescription(
         [
-            DeclareLaunchArgument("task", default_value="task1", choices=list(TASKS)),
+            *[DeclareLaunchArgument(key, default_value=value) for key, value in WEATHER.items()],
+            DeclareLaunchArgument("task", default_value="task1", choices=[*TASKS, "harbor"]),
             DeclareLaunchArgument(
                 "model", default_value="mmg", choices=["kinematic", "mmg"]
             ),
             DeclareLaunchArgument(
                 "noise", default_value="false", choices=["false", "true"]
             ),
+            DeclareLaunchArgument("with_task2", default_value="false", choices=["true", "false"]),
             DeclareLaunchArgument("seed", default_value="2026"),
             DeclareLaunchArgument("disturbance", default_value="false"),
             DeclareLaunchArgument("encounter", default_value="head_on"),

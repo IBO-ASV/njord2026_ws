@@ -24,7 +24,6 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.task import Future
-from std_srvs.srv import SetBool
 from std_msgs.msg import Bool, Empty, Float64, String
 from visualization_msgs.msg import Marker, MarkerArray
 from waypoint_transformer import transform_waypoints
@@ -35,7 +34,7 @@ from control_interfaces.msg import ControlState
 from mission_interfaces.msg import MissionStatus, TaskInfo, TransitConfig
 from runtime_interfaces.msg import Nav2RuntimeStatus
 from control_interfaces.srv import SetControlMode
-from mission_interfaces.srv import GetMissionStatus, ListTasks, SetTransitParameter, StartTask, StopTask
+from mission_interfaces.srv import GetMissionStatus, ListTasks, SetTransitMode, SetTransitParameter, StartTask, StopTask
 
 from .docking_reference import docking_reference
 from .executors import (
@@ -300,7 +299,7 @@ class MissionManager(Node):
             setattr(self._transit, key, value)
         self._tracker_pub = self.create_publisher(TransitConfig, "/mission/transit_config", _STATUS_QOS)
         self.create_service(SetTransitParameter, "/mission/set_transit_parameter", self._on_tuning)
-        self.create_service(SetBool, "/mission/set_holonomic_pp", self._on_tracker)
+        self.create_service(SetTransitMode, "/mission/set_transit_mode", self._on_tracker)
         self._status_pub = self.create_publisher(MissionStatus, "/mission/status", _STATUS_QOS)
         self._last_result_pub = self.create_publisher(MissionStatus, "/mission/last_result", _STATUS_QOS)
         self._route_pub = self.create_publisher(NavPath, "/mission/plan", _STATUS_QOS)
@@ -463,11 +462,14 @@ class MissionManager(Node):
                 response.success = False
                 response.message = "Switching requires IDLE"
                 return response
-            self._transit.holonomic_pp = request.data
+            if request.mode not in ("se2", "pp", "mppi"):
+                response.message = "Unknown transit controller"
+                return response
+            self._transit.mode = request.mode
             self._transit.revision += 1
             self._tracker_pub.publish(self._transit)
             response.success = True
-            response.message = "Holonomic PP" if request.data else "SE2 FF+P"
+            response.message = {"pp": "Holonomic PP", "se2": "SE2 FF+P", "mppi": "Nav2 MPPI"}[request.mode]
             return response
 
     def _on_tuning(self, request, response):
@@ -477,9 +479,11 @@ class MissionManager(Node):
                 response.message = "IDLE required"
             elif request.revision != self._transit.revision:
                 response.message = "Configuration changed"
+            elif self._transit.mode == "mppi" and request.name != "reference_speed":
+                response.message = "MPPI only accepts reference_speed"
             elif not bounds or not bounds[0] <= request.value <= bounds[1]:
                 response.message = "Invalid parameter or value"
-            elif request.name == "position_gain" and self._transit.holonomic_pp:
+            elif request.name == "position_gain" and self._transit.mode == "pp":
                 response.message = "SE2 only"
             else:
                 setattr(self._transit, request.name, request.value)

@@ -110,3 +110,22 @@ def test_task_endpoints_and_repeated_task2_activation(task, tmp_path):
         if environment is not None:
             environment.destroy_node()
         rclpy.shutdown()
+
+
+@pytest.mark.parametrize("with_task2", [False, True])
+def test_harbor_runtime_registry(tmp_path, with_task2):
+    from njord_sim.scenario import HARBOR_TASKS, scenario
+    from mission_manager.task_registry import TaskRegistry
+
+    nav, _, registry = configurations("harbor", tmp_path, with_task2)
+    tasks = TaskRegistry.from_file(Path(registry))
+    for key in HARBOR_TASKS + (("task2",) if with_task2 else ()):
+        assert tasks.get(key).nav2_profile == "task3"
+    config = yaml.safe_load(Path(nav).read_text())["controller_server"]["ros__parameters"]
+    assert ("Task2MPPI" in config["controller_plugins"]) == with_task2
+    assert config["FollowPath"]["plugin"] == "robot::TransitController"
+    assert "DockingSE2" in config["controller_plugins"]
+    world = scenario("harbor")
+    assert len(world.docks) == 2
+    assert world.initial == scenario("task1").initial
+    assert {"5", "6"} <= {w.waypoint_id for w in world.route.waypoints}

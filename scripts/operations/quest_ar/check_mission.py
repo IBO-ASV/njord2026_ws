@@ -11,7 +11,7 @@ for key in ('ROS_STATIC_PEERS','CYCLONEDDS_URI','ROS_LOCALHOST_ONLY'):
 
 import rclpy
 from mission_interfaces.msg import TaskInfo
-from mission import SetTransitParameter, TransitConfig, SetBool, Mission, ListTasks, StartTask, StopTask, SetControlMode, String
+from mission import SetTransitParameter, TransitConfig, SetTransitMode, Mission, ListTasks, StartTask, StopTask, SetControlMode, String
 from server import Feed
 
 rclpy.init()
@@ -26,7 +26,7 @@ def handle(req,res):
     if isinstance(req,ListTasks.Request):
         res.tasks = [TaskInfo(task_id='test',supports_auto_mode=True),
                      TaskInfo(task_id='off',availability=3,supports_auto_mode=True)]
-    elif isinstance(req, (SetBool.Request, SetTransitParameter.Request)):
+    elif isinstance(req, (SetTransitMode.Request, SetTransitParameter.Request)):
         res.success = True
     else:
         res.accepted = True
@@ -56,9 +56,9 @@ try:
     feed.put('mission',dict(state=0,execution=''))
     feed.put('control',dict(stop=False,blocked=False,mode=0))
     bridge.requirements(String(data='{"preparation_permitted":true}'))
-    for action in ('pp', 'se2'):
+    for action in ('pp', 'mppi', 'se2'):
         assert bridge.command(dict(action=action))['accepted']
-        assert calls[-1].data == (action == 'pp')
+        assert calls[-1].mode == action
     bridge.transit(TransitConfig(revision=3))
     tuning = dict(action='tune', name='yaw_gain', value=1.25, revision=3)
     with patch('mission.subprocess.Popen') as dialog:

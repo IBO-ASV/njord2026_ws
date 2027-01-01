@@ -422,3 +422,52 @@ four seconds and, if needed, up to ten seconds for that condition. Motion resets
 the duration; a prior stationary interval cannot substitute for the final stop.
 Cancellation/sensor-loss checks retain their separate body-stop and zero-output
 criteria rather than requiring arrival at the route's final goal.
+
+## Quest VR
+
+この節のコマンドはワークスペースのルートで実行します。実艇と同じ Mission Manager、Nav2、速度制御を使います。AGX に実艇用の ROS 2 ノードを起動する必要はありません。実験前に推進出力を無効にし、実艇用の起動を停止してください。シミュレーションは Cyclone DDS の Domain 116 を使い、実艇用の Domain 126 と分けます。Domain 116 を実機や外部のブリッジに接続しないでください。
+
+### Ground PC 単体で起動する
+
+ROS 2 Jazzy とこのワークスペースの sim 関連パッケージをビルドした環境で実行します。初回は `npm ci --ignore-scripts --prefix scripts/operations/quest_ar` で Three.js を用意します。
+
+```bash
+scripts/simulation/run_quest_sim.sh
+```
+
+Ground PC の LAN アドレスが 192.168.1.1 以外の場合は `NJORD_QUEST_IP` に指定します。Quest は同じ LAN で QR を読み取ります。HTTPS はポート 8772 と自己署名証明書を使います。QR には操作権限があるため、共有しないでください。PC のブラウザだけで確認する場合は `--local` を指定して表示された URL を開きます。Ctrl+C で終了します。
+
+### AGX に計算を分ける
+
+AGX と Ground PC で同じ設定とメッセージ定義を使います。以下の IP は例です。各コマンドには相手の IPv4 アドレスを指定します。SSH は端末へのログインに使い、ROS 2 は両端で相手を静的ピアに指定します。実艇のシェル設定は変更しません。
+
+```bash
+# AGX
+scripts/simulation/run_quest_sim.sh --plant 192.168.1.1
+```
+
+```bash
+# Ground PC
+scripts/simulation/run_quest_sim.sh --viewer 192.168.1.5
+```
+
+AGX が MMG、センサー模擬、Nav2、Mission Manager、推力制御を実行します。Ground PC は Web サーバーと数値入力を担当し、Quest は WebXR で表示します。Ground PC の画面を閉じても AGX のタスクは継続します。終了時は Mission Control で停止し、両端のプロセスを Ctrl+C で終了してください。
+
+### 外力とタスク
+
+起動時は MANUAL / IDLE です。外力は待機中にも作用し、停止後も船体位置と速度を引き継ぎます。起動スクリプトの初期値は風速 1.5 m/s、波の力の振幅 2 N、周期 3 秒です。無風・波なしの比較には `wind_speed_mps:=0.0 wave_force_n:=0.0` を付けます。設定例を以下に示します。
+
+```bash
+scripts/simulation/run_quest_sim.sh wind_speed_mps:=2.0 wind_direction_rad:=0.0 \
+  wave_force_n:=3.0 wave_period_s:=2.5 wave_direction_rad:=1.57
+```
+
+方向は ENU の東を 0 とし、反時計回りに測る力の向きです。風は船体相対風速の二乗に比例する抵抗、波は正弦波の水平力として計算します。風の有効面積は前後 0.2 m²、左右 0.4 m² と仮定しています。実測による校正はしていません。平面モデルなので heave、roll、pitch や波面は再現しません。
+
+`harbor` では Task 1、1-2、2 の固定迂回路（task2_bak）、3-1、3-2、4 を同じ ENU 座標系に配置します。共通の Nav2 プロファイル名は task3 です。Task 2 の相手船と専用 MPPI には、上記の Task 2 用パッケージと PyTorch を用意し、計算側の起動コマンドに `with_task2:=true` を追加します。遭遇条件は `encounter:=head_on`、`port`、`starboard`、`none` から選べます。専用 Task 2 は Task2MPPI、着桟は DockingSE2 を使用し、通常航行のプルダウンには連動しません。
+
+### 動作試験
+
+- Ground PC 単体で他の sim を停止し、`/usr/bin/python3 -s scripts/operations/quest_ar/check_sim_vr.py` を実行します。HTTP 経由で MPPI と PP の選択、速度変更、タスク開始、実行中の変更拒否、停止、IDLE 復帰を検証します。
+- 計算側の別端末で `source /opt/ros/jazzy/setup.bash` の後、`/usr/bin/python3 -s scripts/simulation/measure_harbor.py --seconds 20` を実行します。CPU はホスト全体の使用率です。各トピックの受信頻度、受信間隔の 95 パーセンタイルと最大値を表示します。基準は物理演算 50 Hz、航行中の Nav2 15 Hz、出力 20 Hz です。IDLE 中は Nav2 の速度指令が出ません。
+- AGX では別端末で `tegrastats --interval 1000` を実行し、RAM、温度、GPU 使用率を確認できます。実センサーの処理、映像圧縮、実艇の全サービスを同時に起動したときの負荷は別途評価してください。

@@ -27,6 +27,17 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve))
 async function run(){
   draw()
   actions.click(280,257)
+  actions.click(230,466)
+  await settle()
+  assert.equal(requests.pop().action,'mppi')
+  state.tracker.mode='mppi'
+  draw()
+  labels.length=0
+  actions.click(600,260)
+  assert(labels.some(s=>s.includes('reference_speed')))
+  assert(!labels.some(s=>s.includes('yaw_gain')))
+  actions.click(640,32,true)
+  actions.click(280,257)
   actions.click(230,398)
   await settle()
   assert.equal(requests.pop().action,'pp')

@@ -58,6 +58,7 @@ private:
   double y_{0.0};
   double yaw_{0.0};
 
+  double wind_speed_{}, wind_angle_{}, wave_force_{}, wave_period_{}, wave_angle_{}, elapsed_{};
   PlanarState state_{};
 
   std::unique_ptr<MMGDoyleModel> mmg_model_;

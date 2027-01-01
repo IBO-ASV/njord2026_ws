@@ -54,6 +54,8 @@ class Environment(Node):
     def __init__(self):
         super().__init__("njord_sim_environment")
         self.s = scenario(self.declare_parameter("task", "task1").value)
+        self.harbor_task2 = self.declare_parameter("with_task2", False).value
+        self.task2_pipeline = self.s.task.task_id == "task2" or self.harbor_task2
         self.noise = self.declare_parameter("noise", False).value
         self.dropout_after = self.declare_parameter("dropout_after", 0.0).value
         self.seed = self.declare_parameter("seed", 2026).value
@@ -94,12 +96,12 @@ class Environment(Node):
         )
         self.buoy_points = (
             self.create_publisher(PointStamped, "/buoy_detections", 10)
-            if self.s.task.task_id == "task2" else None
+            if self.task2_pipeline else None
         )
         self.cloud = self.create_publisher(PointCloud2, "/sim_obstacles", 10)
         self.clearing_scan = (
             self.create_publisher(LaserScan, "/sim/costmap_clearing_scan", 10)
-            if self.s.task.task_id == "task2" else None
+            if self.task2_pipeline else None
         )
         self.lidar = self.create_publisher(PointCloud2, "/livox/lidar", 10)
         self.ready = self.create_publisher(Bool, "/autonomy/ready", 10)
@@ -144,7 +146,7 @@ class Environment(Node):
         self.create_service(FromLL, "/fromLL", self.from_ll)
         self.filtered_cloud_at = None
         self.planned_path_at = None
-        if self.s.task.task_id == "task2":
+        if self.task2_pipeline:
             self.other_truth = self.create_publisher(Odometry, "/sim/truth/opponent", 10)
             self.create_subscription(Bool, "/mission/task2/enabled", self.on_enabled, QOS)
             self.create_subscription(Path, "/planned_path_pruned", self.on_planned_path, 10)
@@ -230,6 +232,8 @@ class Environment(Node):
     def on_enabled(self, message):
         if message.data and self.mission_start is None:
             self.mission_start = time.monotonic()
+        elif self.harbor_task2 and not message.data:
+            self.mission_start = None
 
     def from_ll(self, request, response):
         response.map_point.x, response.map_point.y = wgs84_to_enu(
@@ -402,8 +406,11 @@ class Environment(Node):
                     (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, 0.3)
                     for i in range(n + 1)
                 )
-        if self.s.task.task_id == "task2" and self.encounter != "none":
-            a, b = self.s.route.waypoints[0], self.s.route.waypoints[-1]
+        encounter_active = self.s.task.task_id == "task2" or (
+            self.harbor_task2 and self.mission_start is not None)
+        if encounter_active and self.encounter != "none":
+            a, b = (next(w for w in self.s.route.waypoints if w.waypoint_id == key)
+                    for key in ("5", "6"))
             course = math.atan2(b.y - a.y, b.x - a.x)
             theta = course + {
                 "head_on": math.pi,
@@ -499,10 +506,12 @@ class Environment(Node):
                 )
             )
         )
-        processing = self.s.task.task_id != "task2" or (
+        processing = not self.task2_pipeline or (
             self.filtered_cloud_at is not None
             and time.monotonic() - self.filtered_cloud_at < 1.0
         )
+        if self.harbor_task2:
+            processing = processing and self.planned_path_at is not None and time.monotonic() - self.planned_path_at < 5
         self.perception_ready.publish(Bool(data=processing))
         health = HealthState(stamp=stamp, summary_state=1, message="SIMULATED health")
         health.signals = [

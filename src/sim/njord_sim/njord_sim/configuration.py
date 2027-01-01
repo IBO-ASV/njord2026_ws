@@ -8,15 +8,15 @@ from pathlib import Path
 import yaml
 from ament_index_python.packages import get_package_share_directory as share
 
-from .scenario import scenario
+from .scenario import HARBOR_TASKS, scenario
 
 
-def configurations(task_id, directory):
+def configurations(task_id, directory, with_task2=False):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     s = scenario(task_id)
     (directory / "scenario.json").write_text(json.dumps(asdict(s), indent=2))
-    docking = task_id in ("task3_1", "task3_2", "task4")
+    docking = task_id in ("harbor", "task3_1", "task3_2", "task4")
     base = (
         Path(share("robot")) / "config/nav2_params_task3_jazzy.yaml"
         if docking
@@ -27,6 +27,7 @@ def configurations(task_id, directory):
         global_frame="odom",
         odom_topic="/odometry/filtered/local",
         default_server_timeout=1000,
+        default_cancel_timeout=250,  # Allow the 15 Hz controller to acknowledge cancellation.
         wait_for_service_timeout=2000,
     )
     controller = nav["controller_server"]["ros__parameters"]
@@ -38,12 +39,15 @@ def configurations(task_id, directory):
         "required_movement_radius": 0.15,
         "movement_time_allowance": 45.0,
     }
-    if task_id == "task2":
+    if task_id == "task2" or with_task2:
         params = Path(share("robot")) / "config/nav2_params_task2_jazzy.yaml"
-        controller["FollowPath"] = yaml.safe_load(params.read_text())["controller_server"][
+        plugin = "Task2MPPI" if with_task2 else "FollowPath"
+        if with_task2:
+            controller["controller_plugins"].append(plugin)
+        controller[plugin] = yaml.safe_load(params.read_text())["controller_server"][
             "ros__parameters"
         ]["FollowPath"]
-        tracker = controller["FollowPath"]
+        tracker = controller[plugin]
         tracker["CostCritic"]["consider_footprint"] = True  # Polygon footprint below.
         dt = 1.0 / controller["controller_frequency"]
         tracker["time_steps"] = round(tracker["time_steps"] * tracker["model_dt"] / dt)
@@ -204,37 +208,46 @@ def configurations(task_id, directory):
     registry = yaml.safe_load(
         (Path(share("mission_manager")) / "config/task_registry.yaml").read_text()
     )
-    entry = registry["tasks"][task_id]
-    if task_id == "task2":
-        entry.setdefault("features", {})["buoy_perception"] = True
-    # Store a fully geodetic sim route next to its private registry.
-    entry.update(
-        route_package="",
-        route="route.yaml",
-        route_key="sim_route",
-        frame_id=s.route.frame_id,
-    )
-    raw = {
-        "frame_id": s.route.frame_id,
-        "waypoints": [
-            {
-                "id": w.waypoint_id,
-                "competition_id": w.competition_id,
-                "latitude": w.latitude,
-                "longitude": w.longitude,
-                "yaw": w.yaw,
-                "type": w.waypoint_type,
-                "name": w.name,
-            }
-            for w in s.route.waypoints
-        ],
-        "stages": dict(s.route.stages),
-        "full_sequence_stages": dict(s.route.full_sequence_stages),
-        "constraints": dict(s.route.constraints),
-    }
-    (directory / "route.yaml").write_text(yaml.safe_dump({"sim_route": raw}))
-    # Only advertise this run's task; unrelated registry-local routes don't exist here.
-    registry["tasks"] = {task_id: entry}
+    keys = HARBOR_TASKS if task_id == "harbor" else (task_id,)
+    if with_task2:
+        keys += ("task2",)
+    for key in keys:
+        entry = registry["tasks"][key]
+        if task_id == "harbor":
+            entry["nav2_profile"] = "task3"
+            if key == "task2_bak":
+                continue  # Registry already points to the geodetic fallback route.
+            s = scenario(key)
+        filename = f"{key}.yaml" if task_id == "harbor" else "route.yaml"
+        if key == "task2":
+            entry.setdefault("features", {})["buoy_perception"] = True
+        # Store a fully geodetic sim route next to its private registry.
+        entry.update(
+            route_package="",
+            route=filename,
+            route_key="sim_route",
+            frame_id=s.route.frame_id,
+        )
+        raw = {
+            "frame_id": s.route.frame_id,
+            "waypoints": [
+                {
+                    "id": w.waypoint_id,
+                    "competition_id": w.competition_id,
+                    "latitude": w.latitude,
+                    "longitude": w.longitude,
+                    "yaw": w.yaw,
+                    "type": w.waypoint_type,
+                    "name": w.name,
+                }
+                for w in s.route.waypoints
+            ],
+            "stages": dict(s.route.stages),
+            "full_sequence_stages": dict(s.route.full_sequence_stages),
+            "constraints": dict(s.route.constraints),
+        }
+        (directory / filename).write_text(yaml.safe_dump({"sim_route": raw}))
+    registry["tasks"] = {key: registry["tasks"][key] for key in keys}
     registryfile = directory / "registry.yaml"
     registryfile.write_text(yaml.safe_dump(registry))
     return str(navfile), str(policyfile), str(registryfile)

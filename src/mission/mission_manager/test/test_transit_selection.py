@@ -4,9 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from std_srvs.srv import SetBool
 from mission_interfaces.msg import TransitConfig
-from mission_interfaces.srv import SetTransitParameter
+from mission_interfaces.srv import SetTransitMode, SetTransitParameter
 
 from mission_manager.mission_manager_node import MissionManager
 from mission_manager.state_machine import MissionSnapshot, MissionState
@@ -18,11 +17,11 @@ def test_only_idle_can_change_tracker(state):
         _machine=SimpleNamespace(snapshot=MissionSnapshot(state)),
         _lock=threading.RLock(), _tracker_pub=Mock(), _transit=TransitConfig(),
     )
-    result = MissionManager._on_tracker(manager, SetBool.Request(data=True), SetBool.Response())
+    result = MissionManager._on_tracker(manager, SetTransitMode.Request(mode="pp"), SetTransitMode.Response())
     assert result.success == (state == MissionState.IDLE)
-    assert manager._transit.holonomic_pp == result.success
+    assert (manager._transit.mode == "pp") == result.success
     if result.success:
-        assert manager._tracker_pub.publish.call_args.args[0].holonomic_pp
+        assert manager._tracker_pub.publish.call_args.args[0].mode == "pp"
     else:
         manager._tracker_pub.publish.assert_not_called()
 
@@ -40,8 +39,23 @@ def test_only_idle_can_change_tracker(state):
 def test_invalid_or_inapplicable_fields_are_rejected(key, value):
     manager = SimpleNamespace(
         _machine=SimpleNamespace(snapshot=MissionSnapshot(MissionState.IDLE)),
-        _lock=threading.RLock(), _tracker_pub=Mock(), _transit=TransitConfig(holonomic_pp=True),
+        _lock=threading.RLock(), _tracker_pub=Mock(), _transit=TransitConfig(mode="pp"),
     )
     req = SetTransitParameter.Request(name=key, value=value)
     assert not MissionManager._on_tuning(manager, req, SetTransitParameter.Response()).success
     manager._tracker_pub.publish.assert_not_called()
+
+
+def test_mppi_speed_only():
+    manager = SimpleNamespace(
+        _machine=SimpleNamespace(snapshot=MissionSnapshot(MissionState.IDLE)),
+        _lock=threading.RLock(), _tracker_pub=Mock(), _transit=TransitConfig(),
+    )
+    for mode in ("invalid", "mppi"):
+        result = MissionManager._on_tracker(manager, SetTransitMode.Request(mode=mode), SetTransitMode.Response())
+        assert result.success == (mode == "mppi")
+    assert manager._transit.mode == "mppi"
+    for name in ("lookahead", "yaw_gain", "position_gain", "reference_speed"):
+        request = SetTransitParameter.Request(name=name, value=0.3, revision=1)
+        response = MissionManager._on_tuning(manager, request, SetTransitParameter.Response())
+        assert response.success == (name == "reference_speed")

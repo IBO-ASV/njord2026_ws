@@ -11,9 +11,8 @@ import time
 
 from control_interfaces.srv import SetControlMode
 from mission_interfaces.msg import TransitConfig
-from mission_interfaces.srv import ListTasks, SetTransitParameter, StartTask, StopTask
+from mission_interfaces.srv import ListTasks, SetTransitMode, SetTransitParameter, StartTask, StopTask
 from std_msgs.msg import String
-from std_srvs.srv import SetBool
 
 
 FIELDS = ('reference_speed', 'position_gain', 'yaw_gain', 'lookahead')
@@ -28,7 +27,7 @@ class Mission:
         self.confirm = None
         self.pending = None
         self.clients = {kind: node.create_client(kind, topic) for kind, topic in (
-            (SetBool, '/mission/set_holonomic_pp'),
+            (SetTransitMode, '/mission/set_transit_mode'),
             (SetTransitParameter, '/mission/set_transit_parameter'),
             (ListTasks, '/mission/list_tasks'), (StartTask, '/mission/start_task'),
             (StopTask, '/mission/stop_task'), (SetControlMode, '/control/set_mode'))}
@@ -36,7 +35,7 @@ class Mission:
         node.create_subscription(String, '/control/requirements', self.requirements, 1)
 
     def transit(self, msg):
-        self.feed.put('tracker', dict(mode='pp' if msg.holonomic_pp else 'se2',
+        self.feed.put('tracker', dict(mode=msg.mode,
                                       revision=msg.revision,
                                       values={name: getattr(msg, name) for name in FIELDS}))
 
@@ -83,6 +82,7 @@ class Mission:
             config, name = state.get('tracker'), request.get('name')
             if (state.get('mission', {}).get('state') != 0 or not config or name not in FIELDS
                     or request.get('revision') != config['revision']
+                    or (config['mode'] == 'mppi' and name != 'reference_speed')
                     or (name == 'position_gain' and config['mode'] == 'pp')):
                 raise ValueError('設定を選び直してください')
             if self.dialog:
@@ -123,7 +123,7 @@ class Mission:
         action = request['action']
         task = request.get('task')
         mission = self.feed.snapshot().get('mission', {})
-        if action in ('se2', 'pp', 'tune'):
+        if action in ('se2', 'pp', 'mppi', 'tune'):
             if mission.get('state') != 0 or self.pending == self.feed.execution_count:
                 raise ValueError('IDLEで切り替えてください')
             self.confirm = None
@@ -137,7 +137,7 @@ class Mission:
                 result = self.call(SetTransitParameter, revision=config['revision'],
                                    name=name, value=float(value))
             else:
-                result = self.call(SetBool, data=action == 'pp')
+                result = self.call(SetTransitMode, mode=action)
             return dict(accepted=result.success, message=result.message)
         if action == 'list':
             return dict(tasks=[dict(id=t.task_id, name=t.display_name,

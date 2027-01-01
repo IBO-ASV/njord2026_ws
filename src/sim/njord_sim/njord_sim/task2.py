@@ -7,7 +7,7 @@ from launch_ros.actions import Node
 from ament_index_python.packages import get_package_share_directory as share
 
 
-def nodes(directory, seed):
+def nodes(directory, seed, controller="FollowPath"):
     params = str(Path(share("task2_perception")) / "config/task2_params.yaml")
     classical = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -106,6 +106,7 @@ def nodes(directory, seed):
             parameters=[
                 {
                     "path_topic": "/planned_path_pruned",
+                    "controller_id": controller,
                     "path_permission_topic": "/mission/task2/path_safe",
                     "mission_gate_required": True,
                     "enabled_topic": "/mission/task2/enabled",

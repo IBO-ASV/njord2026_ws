@@ -86,6 +86,16 @@ SimNode::SimNode(const rclcpp::NodeOptions & options)
   mmg.N_v = this->declare_parameter<double>("mmg.N_v", -0.2);
   mmg.N_r = this->declare_parameter<double>("mmg.N_r", -0.02);
 
+  wind_speed_ = declare_parameter("wind_speed_mps", 0.0);
+  wind_angle_ = declare_parameter("wind_direction_rad", 0.0);
+  wave_force_ = declare_parameter("wave_force_n", 0.0);
+  wave_angle_ = declare_parameter("wave_direction_rad", 0.0);
+  wave_period_ = declare_parameter("wave_period_s", 3.0);
+  if (!(wind_speed_ >= 0 && wave_force_ >= 0 && wave_period_ > 0) ||
+    !std::isfinite(wind_speed_ + wave_force_ + wave_period_ + wind_angle_ + wave_angle_))
+  {
+    throw std::invalid_argument("Invalid wind or wave parameters");
+  }
   const double disturbance_hz = this->declare_parameter<double>(
     "disturbance.natural_frequency_hz",
     0.18);
@@ -201,6 +211,17 @@ void SimNode::onTimer()
     input = forcesToPlanarInput(latest_forces_, geometry);
   }
 
+  elapsed_ += dt;
+  // Planar sensitivity study: assumed Cd*A (m²), no roll, pitch or heave.
+  if (wind_speed_ > 0.0) {
+    const double u = wind_speed_ * std::cos(wind_angle_ - yaw_) - state_.u;
+    const double v = wind_speed_ * std::sin(wind_angle_ - yaw_) - state_.v;
+    input.surge_force += 0.5 * 1.225 * 0.2 * u * std::abs(u);
+    input.sway_force += 0.5 * 1.225 * 0.4 * v * std::abs(v);
+  }
+  const double wave = wave_force_ * std::sin(2.0 * M_PI * elapsed_ / wave_period_);
+  input.surge_force += wave * std::cos(wave_angle_ - yaw_);
+  input.sway_force += wave * std::sin(wave_angle_ - yaw_);
   PlanarAccel accel = mmg_model_->computeAccel(state_, input);
   const DisturbanceAccel disturbance = disturbance_model_->step(dt);
   accel.du += disturbance.du;

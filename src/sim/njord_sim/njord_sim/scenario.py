@@ -23,7 +23,32 @@ class Scenario:
     initial: tuple
 
 
+HARBOR_TASKS = ("task1", "task1_2", "task2_bak", "task3_1", "task3_2", "task4")
+
+
+def harbor():
+    """Project the courses into one fixed ENU frame without resetting the vessel."""
+    world = scenario("task1")
+    for key in ("task2", "task3_1", "task3_2", "task4"):
+        course = scenario(key)
+
+        def project(x, y):
+            return wgs84_to_enu(*inverse_enu(x, y, course.datum), world.datum)
+
+        world.buoys.extend((*project(x, y), mark) for x, y, mark in course.buoys)
+        for x, y, *shape in course.docks:
+            a, b = project(x, y)
+            if not any(hypot(a-i, b-j) < 0.1 for i, j, *_ in world.docks):
+                world.docks.append((a, b, *shape))
+        extra = tuple(replace(w, x=x, y=y) for w in course.route.waypoints
+                      for x, y in [project(w.x, w.y)])
+        world.route = replace(world.route, waypoints=world.route.waypoints + extra)
+    return world
+
+
 def scenario(task_id):
+    if task_id == "harbor":
+        return harbor()
     from ament_index_python.packages import get_package_share_directory
 
     registry = TaskRegistry.from_file(

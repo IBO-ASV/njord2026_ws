@@ -3,6 +3,8 @@ import * as T from './three.module.min.js'
 
 const $ = id => document.getElementById(id)
 export async function start(key,report,previewPoints) {
+const sim=!!document.querySelector('meta[name="sim-vr"]')
+const sessionMode=sim?'immersive-vr':'immersive-ar'
 const canvas=document.createElement('canvas')
 canvas.addEventListener('webglcontextcreationerror',e=>report('webgl-init',e.statusMessage))
 const renderer = new T.WebGLRenderer({canvas,alpha:true,antialias:false})
@@ -20,6 +22,38 @@ scene.add(anchor)
 anchor.add(world)
 // ROS forward, left, up -> WebXR -Z, -X, +Y.
 const xyz = ([x,y,z]) => new T.Vector3(-y,z,-x)
+if(sim) {
+  scene.background=new T.Color(0xb9d6e3)
+  scene.fog=new T.Fog(0xb9d6e3,35,130)
+  scene.add(new T.HemisphereLight(0xfff9ee,0x7f9fbc,2.2))
+  $('walk').checked=true
+  $('cloud').checked=false
+  $('cloudName').textContent='障害物点群'
+  $('z').value=3
+  for(const id of ['x','y','yaw']) $(id).parentElement.hidden=true
+}
+let water, opponent
+function harbor({buoys,walls}) {
+  water=new T.Mesh(new T.PlaneGeometry(360,360),new T.MeshBasicMaterial({color:0x176279}))
+  water.rotation.x=-Math.PI/2
+  water.position.y=-.09
+  opponent=new T.Mesh(new T.BoxGeometry(1.08,.6,2),new T.MeshStandardMaterial({color:0xff752e}))
+  world.add(water,opponent)
+  const surface=new T.MeshStandardMaterial({color:0xc39367})
+  for(const [[x,y],[a,b]] of walls) {
+    const pier=new T.Mesh(new T.BoxGeometry(.18,.48,Math.hypot(a-x,b-y)),surface)
+    pier.position.copy(xyz([(x+a)/2,(y+b)/2,.14]))
+    pier.rotation.y=Math.atan2(b-y,a-x)
+    world.add(pier)
+  }
+  const shape=new T.CylinderGeometry(.12,.18,.68,16)
+  for(const [x,y,mark] of buoys) {
+    const color=mark==='RED'?0xfa4134:mark==='GREEN'?0x15d082:0xffca31
+    const buoy=new T.Mesh(shape,new T.MeshStandardMaterial({color}))
+    buoy.position.copy(xyz([x,y,.29]))
+    world.add(buoy)
+  }
+}
 const materials = []
 function material(type, color, extra={}) {
   const m = new type({color,transparent:true,depthWrite:false,...extra})
@@ -155,7 +189,8 @@ async function loadBoat() {
       const r=Number(cylinder.getAttribute('radius'))
       geometry=new T.CylinderGeometry(r,r,Number(cylinder.getAttribute('length')),16)
     } else continue
-    const object=new T.Mesh(geometry,new T.MeshBasicMaterial({color:0x55efff,wireframe:true}))
+    const object=new T.Mesh(geometry,sim?new T.MeshStandardMaterial({color:0x83effd}):
+      new T.MeshBasicMaterial({color:0x55efff,wireframe:true}))
     object.name=name
     if(origin) {
       object.position.copy(xyz(numbers(origin,'xyz')))
@@ -182,7 +217,7 @@ label.height=64
 const ctx=label.getContext('2d')
 ctx.fillStyle='#ffb15c'
 ctx.font='bold 54px sans-serif'
-ctx.fillText('DEMO', 26, 52)
+ctx.fillText(sim?'SIM VR':'DEMO', 26, 52)
 const badge=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(label),depthTest:false}))
 badge.scale.set(3,.75,1)
 world.add(badge)
@@ -223,7 +258,15 @@ function draw(d) {
       layers[layer].geometry.boundingBox.getCenter(center)
     }
   }
-  badge.visible=!!d.demo
+  if(sim && d.harbor && !water) harbor(d.harbor)
+  if(opponent) {
+    opponent.visible=!!d.opponent
+    if(d.opponent) {
+      opponent.position.copy(xyz(d.opponent))
+      opponent.rotation.y=d.opponent[3]
+    }
+  }
+  badge.visible=sim || !!d.demo
   badge.position.copy(center)
   badge.position.y+=1.6
   grid.position.copy(center)
@@ -323,7 +366,7 @@ async function poll() {
     last = performance.now()
     const match=d.match?'ICP '+d.match.rmse+' m · '+Math.round(d.match.overlap*100)+'% / ':d.survey?(d.preview?'地図のみ / ':'未照合 / '):''
     const count=splats?.visible?d.splats:mapPoints?.length
-    $('state').textContent = match+(count?'地図 '+count+' 点  /  ':'')+(d.demo?'DEMO  ·  ':'')+(d.replay?(d.boat?'収録 base_link':'収録 TF なし'):d.boat?'船体位置あり':'船体位置なし')+'  /  '+($('cloud').checked?(d.cloud?.length||0)+' 点':'Livox 非表示')
+    $('state').textContent = match+(count?'地図 '+count+' 点  /  ':'')+(d.demo?'DEMO  ·  ':'')+(d.replay?(d.boat?'収録 base_link':'収録 TF なし'):d.boat?'船体位置あり':'船体位置なし')+'  /  '+($('cloud').checked?(d.cloud?.length||0)+' 点':sim?'障害物点群 非表示':'Livox 非表示')
   } catch (e) {
     if(feedStatus!=='failed') report('data',e)
     feedStatus='failed'
@@ -353,11 +396,15 @@ function align(pose) {
   anchor.position.set(p.x,p.y,p.z)
   anchor.rotation.y=Math.atan2(-forward.x,-forward.z) - (mini?0:Number($('yaw').value)*Math.PI/180)
   anchor.scale.setScalar(mini?1/30:1)
-  grid.visible=mini
+  grid.visible=sim || mini
   if (mini) {
     anchor.position.addScaledVector(forward,1.05)
     anchor.position.y-=.42
     world.position.copy(center).negate()
+  } else if(sim) {
+    world.position.copy(center).negate()
+    world.position.z-=5
+    world.position.y-=Number($('z').value)
   } else {
     world.position.copy(xyz(['x','y','z'].map(id=>Number($(id).value)))).negate()
   }
@@ -429,9 +476,10 @@ function controllers(frame,pose,dt) {
   }
 }
 let viewerSpace, firstFrame=false, reset=false
-const supported=await navigator.xr?.isSessionSupported('immersive-ar').catch(()=>false)
+const supported=await navigator.xr?.isSessionSupported(sessionMode).catch(()=>false)
 $('enter').disabled=!supported
 $('hint').textContent=supported?'正面を向いて開始してください。トリガーで位置を合わせ直せます。':'3Dプレビューです。ARにはQuestのWebXR対応ブラウザとHTTPSまたはlocalhostが必要です。'
+if(sim) $('hint').textContent=supported?'SIM VR · 左スティックで移動、再位置合わせで船体の近くに戻ります':'VRにはWebXR対応ブラウザとHTTPSまたはlocalhostが必要です'
 $('enter').onclick=async()=>{
   if ($('mode').value==='real' && [...document.querySelectorAll('#align input')].some(e=>!Number.isFinite(e.valueAsNumber))) {
     $('hint').textContent='視点の位置と正面方向を入力してください。'
@@ -440,9 +488,9 @@ $('enter').onclick=async()=>{
   let session
   try {
     report('request')
-    session=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['layers']})
+    session=await navigator.xr.requestSession(sessionMode,{optionalFeatures:['layers']})
     report('session-'+session.environmentBlendMode)
-    if (session.environmentBlendMode==='opaque') throw Error('パススルーを利用できません')
+    if (!sim && session.environmentBlendMode==='opaque') throw Error('パススルーを利用できません')
     session.addEventListener('select',event=>{
       const action=hud.select(event,viewerSpace)
       if(action==='exit') session.end().catch(e=>report('exit',e))
@@ -461,7 +509,7 @@ $('enter').onclick=async()=>{
       hud.walking(false)
       viewerSpace=null
       report('end')
-      if (firstFrame) $('hint').textContent='描画開始前にMRが終了しました。Groundの[Quest XR]ログを確認してください。'
+      if (firstFrame) $('hint').textContent='描画開始前にXRが終了しました。Groundの[Quest XR]ログを確認してください。'
       requestAnimationFrame(preview)
     })
     place=true
@@ -473,7 +521,7 @@ $('enter').onclick=async()=>{
     renderer.xr.getReferenceSpace().addEventListener('reset',()=>{
       finishAdjustment()
       // Re-anchoring a live full-scale overlay requires a known physical viewpoint.
-      if (data.replay || data.demo || $('mode').value==='mini') {
+      if (sim || data.replay || data.demo || $('mode').value==='mini') {
         place=true
         report('reference-realign')
         return
@@ -486,7 +534,7 @@ $('enter').onclick=async()=>{
   } catch(e) {
     report('XR',e)
     if (session) await session.end().catch(()=>{})
-    $('hint').textContent='ARを開始できません。'+e.message
+    $('hint').textContent=sessionMode+' を開始できません。'+e.message
   }
 }
 preview()
