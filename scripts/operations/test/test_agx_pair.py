@@ -128,3 +128,43 @@ def test_ground_topics_follow_transport(enabled):
     heartbeat = nodes['ground_station_heartbeat']
     params = evaluate_parameters(context, heartbeat._Node__parameters)
     assert params[0]['topic'] == ('/critical_link/input/heartbeat' if enabled == 'true' else '/heartbeat/ground_station')
+
+
+@pytest.mark.skipif(not Path('/opt/ros/jazzy/setup.bash').exists(), reason='ROS Jazzy required')
+@pytest.mark.parametrize('rmw', ['fastdds', 'cyclonedds'])
+def test_ground_quest_lifetime(tmp_path, rmw):
+    scripts = tmp_path / 'scripts/operations'
+    scripts.mkdir(parents=True)
+    for name in ('run_agx_pair.sh', 'agx_dds.bash'):
+        shutil.copy(ROOT / 'scripts/operations' / name, scripts)
+    (tmp_path / 'install').mkdir()
+    (tmp_path / 'install/setup.bash').write_text("""
+ros2() {
+  [[ "$*" == 'launch robot ground_pc.launch.py enable_critical_link:=false enable_nav2:=false' ]]
+  kill -0 "$dashboard"
+}
+""")
+    monitor = tmp_path / 'ros2_shell_monitor/monitor.py'
+    monitor.parent.mkdir()
+    monitor.write_text("""
+import http.server, os, subprocess, sys
+args = sys.argv
+assert args[args.index('--quest')+1] == '192.168.1.1'
+setup = args[args.index('--ssh-init')+1]
+remote = subprocess.check_output(['bash', '-ec', setup + '\\necho "$ROS_DOMAIN_ID $RMW_IMPLEMENTATION"'], text=True)
+assert remote.strip() == '126 ' + os.environ['RMW_IMPLEMENTATION']
+with http.server.HTTPServer(('127.0.0.1', 0), http.server.SimpleHTTPRequestHandler) as server:
+    print(f'http://127.0.0.1:{server.server_port}/', flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print('stopped', file=sys.stderr)
+""")
+    env = dict(os.environ, HOME=str(tmp_path), XDG_RUNTIME_DIR=str(tmp_path),
+               NJORD_GROUND_CYCLONEDDS_URI='<CycloneDDS/>')
+    result = subprocess.run(['bash', str(scripts / 'run_agx_pair.sh'), 'ground', '--quest',
+                             '192.168.1.1', '--rmw', rmw, 'enable_nav2:=false'],
+                            env=env, capture_output=True, text=True, timeout=20, check=True)
+    assert 'Show QR again:' in result.stdout
+    assert 'stopped' in result.stderr
+    assert not list(tmp_path.glob('njord-pair.*'))
