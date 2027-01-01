@@ -66,7 +66,7 @@ function plot(panel,d,range,stale,points,reset) {
     return
   }
   const boat=d.boat, x=boat?.[0]??0, y=boat?.[1]??0
-  const state=d.survey?(d.preview?'地図のみ':d.match?'ICP '+d.match.rmse+' m':'未照合'):d.demo?'DEMO':boat?'船体中心':d.cloud?.length||d.plan?.length||d.trail?.length?'odom 原点中心':'ROS データ待ち'
+  const state=(d.replay?'再生 · ':'')+(d.survey?(d.preview?'地図のみ':d.match?'ICP '+d.match.rmse+' m':'未照合'):d.demo?'DEMO':boat?'船体中心':d.cloud?.length||d.plan?.length||d.trail?.length?'odom 原点中心':'ROS データ待ち')
   text(stale?'受信停止':state,408,53,25,stale||d.demo||!boat?amber:mint,true)
   const scale=180/range
   c.save()

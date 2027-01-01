@@ -8,11 +8,11 @@
 *{box-sizing:border-box}body{margin:0;color:#e0eeff;background:radial-gradient(ellipse at 53% 50%,#143443,#07111c 72%);font:16px system-ui}
 canvas{position:fixed;inset:0;z-index:-1}header,footer{display:flex;align-items:center;gap:15px;flex-wrap:wrap;padding:22px 3vw}
 header{background:linear-gradient(#07111cea,transparent)}b{letter-spacing:.16em}#state{color:#87f8de;margin-left:auto}
-footer{position:fixed;bottom:0;width:100%;background:#07111ce0;border-top:1px solid #304858}
+footer{max-height:80vh;overflow:auto;position:fixed;bottom:0;width:100%;background:#07111ce0;border-top:1px solid #304858}
 input,select,button{accent-color:#66ecdd;font:inherit;border-radius:9px;border:1px solid #496171;padding:10px;color:white;background:#102533}
 button{background:#7dfad9;color:#072427;font-weight:700;cursor:pointer}button:disabled{opacity:.55}input[type=number]{width:6em}
 label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:#b1c7d8;width:100%}
-[hidden]{display:none}#align{display:flex;gap:8px;flex-wrap:wrap}#align[hidden]{display:none}
+[hidden]{display:none}#align,#seed{display:flex;gap:8px;flex-wrap:wrap}#seed[hidden],#align[hidden]{display:none}
 </style>
 <header><b>NJORD / AR</b><span id="frame">odom</span><span id="state">接続中…</span></header>
 <footer>
@@ -24,7 +24,15 @@ label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:
 <label style="color:#ffb15c"><input type="checkbox" id="trail" checked>航跡</label>
 <label>不透明度<input id="opacity" type="range" min="10" max="95" value="45"></label>
 <select aria-label="表示方式" id="mode"><option value="real">360° MR・実寸 1:1</option><option value="mini">ミニマップ 1:30</option></select>
-<div id="align">視点の位置と正面方向（表示座標系）
+<div id="seed" hidden>点群照合の初期値（地図上の odom 原点）
+<label>X m<input id="sx" type="number" step="any"></label>
+<label>Y m<input id="sy" type="number" step="any"></label>
+<label>Z m<input id="sz" type="number" step="any"></label>
+<label>Yaw °<input id="syaw" type="number" step="any"></label>
+<button id="resetSeed">照合を開始</button><span id="result" role="status"></span></div>
+<div id="align"><select hidden id="pool" aria-label="潮田25 mプールの視点">
+<option>25 m・収録開始位置</option><option>原点 → 長辺</option><option>短辺の先 → 長辺</option>
+<option>対角 → 戻り</option><option>長辺の先 → 戻り</option></select>視点の位置と正面方向（表示座標系）
 <label>X m<input id="x" type="number" step="any" value="0"></label>
 <label>Y m<input id="y" type="number" step="any" value="0"></label>
 <label>Z m<input id="z" type="number" step="any" value="1.6"></label>

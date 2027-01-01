@@ -32,3 +32,18 @@ with tempfile.TemporaryDirectory() as directory:
     mapped = project(dict(match=result, boat=[*source[0],.03], plan=source[:5].tolist()))
     assert np.linalg.norm(mapped['boat'][:3]-original[0])<.1
     assert abs(mapped['boat'][3])<.005
+    survey.set_seed(None)
+    assert survey.match(source) is None
+    survey.set_seed([0,0,0,0])
+    assert survey.match(source)
+    rgb = Path(directory)/'test.rgb.npy'
+    np.save(rgb, np.full(points.shape, 42, dtype=np.uint8))
+    survey.load_rgb(rgb)
+    assert survey.preview[-1][3:] == [42,42,42]
+    np.save(rgb, np.zeros((1,3), dtype=np.uint8))
+    try:
+        survey.load_rgb(rgb)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Mismatched colors accepted')

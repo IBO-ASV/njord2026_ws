@@ -88,6 +88,23 @@ function visibility() {
 }
 document.querySelectorAll('input').forEach(el=>el.oninput=visibility)
 $('mode').onchange=()=>{ $('align').hidden = $('mode').value !== 'real' }
+const axes=['x','y','z','yaw']
+const startPose=[1.739,-2.249,1.569,82.54]
+const viewpoints=[startPose,[0,0,1.6,90],[12.933,0,1.6,90],[12.933,24.907,1.6,-90],[0,24.907,1.6,-90]]
+function fill(prefix,pose) {
+  axes.forEach((id,i)=>$(prefix+id).value=pose[i])
+}
+$('pool').onchange=()=>fill('',viewpoints[$('pool').selectedIndex])
+$('resetSeed').onclick=async()=>{
+  const seed=axes.map(id=>$('s'+id).valueAsNumber)
+  if (!seed.every(Number.isFinite)) return $('result').textContent='4項目を入力してください'
+  try {
+    const r=await fetch('/initial',{method:'POST',headers:{Authorization:'Bearer '+key},
+      body:JSON.stringify(seed),signal:AbortSignal.timeout(3000)})
+    if (!r.ok) throw Error(r.status)
+    $('result').textContent='初期値を適用しました'
+  } catch(e) { $('result').textContent='適用できませんでした '+e.message }
+}
 let feedStatus
 async function poll() {
   try {
@@ -99,16 +116,30 @@ async function poll() {
       if(!response.ok) throw Error('地図の取得に失敗')
       mapPoints=await response.json()
       survey.geometry.setFromPoints(mapPoints.map(xyz))
+      if (mapPoints[0]?.length===6) {
+        const rgb=mapPoints.flatMap(p=>new T.Color().setRGB(p[3]/255,p[4]/255,p[5]/255,T.SRGBColorSpace).toArray())
+        survey.geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
+        survey.material.color.set(0xffffff)
+        survey.material.vertexColors=true
+        survey.material.needsUpdate=true
+      }
       survey.geometry.computeBoundingBox()
-      $('frame').textContent='MAP'
+      $('frame').textContent=d.replay?'25 m · 収録再生':'MAP'
       $('mapControl').hidden=false
+      if (d.pool25) {
+        $('pool').hidden=false
+        fill('',startPose)
+      }
+      $('seed').hidden=!d.canSeed
+      fill('s',d.initial || (d.pool25?startPose:[0,0,0,0]))
     }
     draw(d)
     const status = d.survey?'survey':d.boat||d.cloud?.length||d.plan?.length||d.trail?.length?'live':'empty'
     if (feedStatus!==status) report('data-'+status)
     feedStatus=status
     last = performance.now()
-    $('state').textContent = (mapPoints?'地図 '+mapPoints.length+' 点  /  ':'')+(d.demo?'DEMO  ·  ':'')+(d.boat?'船体位置あり':'船体位置なし')+'  /  '+(d.cloud?.length||0)+' 点'
+    const match=d.match?'ICP '+d.match.rmse+' m · '+Math.round(d.match.overlap*100)+'% / ':d.survey?(d.preview?'地図のみ / ':'未照合 / '):''
+    $('state').textContent = match+(mapPoints?'地図 '+mapPoints.length+' 点  /  ':'')+(d.demo?'DEMO  ·  ':'')+(d.boat?'船体位置あり':'船体位置なし')+'  /  '+(d.cloud?.length||0)+' 点'
   } catch (e) {
     if(feedStatus!=='failed') report('data',e)
     feedStatus='failed'

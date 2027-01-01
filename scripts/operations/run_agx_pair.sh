@@ -5,7 +5,7 @@ role=${1:-}
 case "$role" in
   vessel) launch_file=agx_bringup.launch.py ;;
   ground) launch_file=ground_pc.launch.py ;;
-  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--rmw cyclonedds|fastdds] [--mr|--mr-adb|--mr-https HOST CERT KEY|--quest GROUND_IP|--no-quest] [--map FILE [--initial X Y Z YAW]] [launch arguments...]' >&2; exit 64 ;;
+  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--rmw cyclonedds|fastdds] [--mr|--mr-adb|--mr-https HOST CERT KEY|--quest GROUND_IP|--no-quest] [--pool25|--map FILE [--initial X Y Z YAW]] [launch arguments...]' >&2; exit 64 ;;
 esac
 shift
 rmw=cyclonedds
@@ -27,6 +27,10 @@ while (($#)); do
       transport=(--https "$2" "$3" "$4")
       tls_check=()
       shift 4 ;;
+    --pool25)
+      mr=true
+      map_args+=(--map "$HOME/.local/share/njord-quest/maps/siota_25m.pcd")
+      shift ;;
     --map|--initial)
       n=2
       if [[ $1 == --initial ]]; then n=5; fi

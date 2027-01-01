@@ -39,6 +39,17 @@ class Survey:
         points = read_pcd(path)
         self.tree = cKDTree(points)
         self.preview = points[::math.ceil(len(points)/18000)].round(3).tolist()
+        self.set_seed(seed)
+
+    def load_rgb(self, path):
+        colors = np.load(path, allow_pickle=False)
+        if colors.shape != self.tree.data.shape or colors.dtype != np.uint8:
+            raise ValueError('Expected one RGB triplet per survey point')
+        step = math.ceil(len(colors)/18000)
+        self.preview = [p+c for p,c in zip(self.preview, colors[::step].tolist())]
+
+    def set_seed(self, seed):
+        self.seed = seed
         self.pose = None if seed is None else np.array([*seed[:3], math.radians(seed[3])])
         if self.pose is not None and not np.isfinite(self.pose).all():
             raise ValueError('Invalid initial pose')

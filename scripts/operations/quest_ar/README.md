@@ -84,6 +84,49 @@ ROS の TF や制御には書き戻しません。Quest の視点は別途、地
 `/usr/bin/python3 -s scripts/operations/quest_ar/check_matching.py "$MAP"` で部分点群の照合を試験できます
 （NumPy、SciPy が必要）。
 
+### Quest で初期位置を合わせる
+
+通常の Ground 起動で潮田の地図を使う場合は `scripts/operations/run_agx_pair.sh ground --pool25` を実行します。Ground をすでに起動している場合は重複起動を避けてください。地図の SHA-256 が収録時のファイルと一致した場合だけ、専用の視点と同名の `.rgb.npy` の色を読み込みます。
+
+1. QR を読み取り、視点を「25 m・収録開始位置」または四隅から選びます。収録開始位置は GLIM の最初の LiDAR 位置（1.739, −2.249, 1.569 m、Yaw 82.54°）です。四隅の視点は高さを仮に 1.6 m としています。現地では目の位置と正面方向に合わせて数値を修正します。
+2. 「点群照合の初期値」に地図上の odom 原点と方位を入力し、「照合を開始」を押します。収録再生では既定値を使えます。実艇の odom 原点は現地で別途確認してください。この変更は同じ MR サーバーを見る全員に反映されます。視点の変更は端末内だけで有効です。
+3. ICP の残差と一致率を確認してから、指定した正面を向いて「没入型MRを開始」を押します。トリガーで現在の視点を再設定できます。Quest のカメラでプールを自動認識する機能はありません。
+
+### 収録データでの再現試験
+
+AGX では `~/pool_runs/quest25` に配置した `agx_dds.bash` と `replay_pool.py` を使います。船体制御と分けたドメインで、冒頭約12秒の Livox 点群を5 Hzで繰り返し配信します。収録時の軌跡で座標を変換し、ROS 時刻を更新します。船体 TF と制御指令は配信しません。
+
+```bash
+# AGX
+cd ~/pool_runs/quest25
+source /opt/ros/jazzy/setup.bash
+source agx_dds.bash vessel
+export ROS_DOMAIN_ID=127
+timeout 2h python3 -s replay_pool.py ~/campus_maps/sessions/siota_25m_20261227_104119
+```
+
+```bash
+# Ground の別ターミナル
+cd ~/njord2026_ws/scripts/operations/quest_ar
+source /opt/ros/jazzy/setup.bash
+source ../agx_dds.bash ground
+export ROS_DOMAIN_ID=127
+umask 077
+/usr/bin/python3 -s server.py --wifi --qr --port 8771 \
+  --map ~/.local/share/njord-quest/maps/siota_25m.pcd \
+  --initial 1.739 -2.249 1.569 82.54 | tee "$XDG_RUNTIME_DIR/quest25.url"
+```
+
+同じ Ground PC で `/usr/bin/python3 -I check_pool.py "$XDG_RUNTIME_DIR/quest25.url"` を実行すると認証、入力検証、色、再照合を確認できます。初期値は収録開始位置に戻ります。URL ファイルには認証キーが含まれるので、共有せず終了後に削除してください。
+
+### Livox と ZED 2i の収録データの位置合わせ
+
+潮田の収録から6秒間隔で128組の左画像と深度を同一タイムスタンプで抽出しました。96組の深度点をカメラ内部パラメータで逆投影し、時刻補正後の GLIM 軌跡と地図の局所平面を使って外部変換と時刻差を推定しました。残り32組の20,370点で、地図の最近傍点までの距離の中央値は初期値の9.02 cmから8.28 cmに低下しました。32組中20組で中央値が改善しました。同一セッションでの評価であり、実機での再現性は未確認です。
+
+- 左カメラ光学座標から Livox への変換は並進 (0.06012, −0.05785, −0.06357) m、四元数 (x, y, z, w) = (0.46347, −0.46918, 0.53204, −0.53104)。時刻は `t_lidar = t_image - 0.06677 s` と推定しました。
+- 地図への投影で深度差が12 cm未満の70,747点に色を付けました。残りは紫で表示します。PLY は色を付けた点だけを含みます。
+- `siota_25m_calib.yaml` と `siota_25m_rgb.ply` は Ground の `~/.local/share/njord-quest/siota/` と AGX の `~/pool_runs/quest25/` に保存しました。校正値はこの収録専用です。元の収録ファイル、実機の静的 TF、ドライバ設定は変更していません。
+
 ## Deco の Wi-Fi で表示する
 
 Quest を Ground PC の共有 LAN（192.168.1.0/24）につながる Wi-Fi に接続します。

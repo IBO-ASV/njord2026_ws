@@ -1,6 +1,7 @@
 """Read-only Quest overlay. Run with the Ground ROS environment or --demo."""
 import argparse
 import json
+import hashlib
 from http.client import HTTPConnection, HTTPException
 import math
 import os
@@ -37,6 +38,7 @@ def demo():
 class Feed:
     def __init__(self):
         self.layers = {}
+        self.lock = threading.Lock()
 
     def put(self, name, values):
         self.layers[name] = (time.monotonic(), values)
@@ -84,7 +86,10 @@ def subscribe(feed, survey=None):
                 points = transform(points, pose.transform)
             points = points[np.isfinite(points).all(axis=1)]
             if survey and name == 'cloud':
-                feed.put('match', survey.match(points))
+                with feed.lock:
+                    feed.put('match', survey.match(points))
+                    feed.put(name, points.round(3).tolist())
+                return
             feed.put(name, points.round(3).tolist())
         except (TransformException, ValueError, AssertionError, KeyError) as exc:
             node.get_logger().warning(str(exc), throttle_duration_sec=5)
@@ -145,13 +150,23 @@ class Handler(BaseHTTPRequestHandler):
         return secrets.compare_digest(self.headers.get('Authorization','').encode(), self.server.auth)
 
     def do_POST(self):
-        if self.path != '/xr-event' or not self.authorized():
+        if self.path not in ('/xr-event', '/initial') or not self.authorized():
             return self.send_error(403)
         try:
             size = int(self.headers.get('Content-Length', '0'))
             if not 0 < size <= 2048:
                 raise ValueError
             event = json.loads(self.rfile.read(size))
+            if self.path == '/initial':
+                if not self.server.reseed:
+                    return self.send_error(403)
+                if (not isinstance(event, list) or len(event) != 4 or
+                        any(type(x) not in (int, float) or not -10000 <= x <= 10000 for x in event)):
+                    return self.send_error(400)
+                self.server.reseed(event)
+                self.send_response(204)
+                self.end_headers()
+                return
             stage, reason = event['stage'], event['reason']
             if not isinstance(stage, str) or not isinstance(reason, str):
                 raise ValueError
@@ -260,8 +275,27 @@ def main():
             import rclpy
             node, listener = subscribe(feed, survey)
         server.survey = lambda: survey.preview if survey else []
+        server.reseed = None
         if survey:
-            server.snapshot = lambda: dict(project(feed.snapshot()), preview=not args.initial)
+            with args.map.open('rb') as f:
+                pool = hashlib.file_digest(f, 'sha256').hexdigest() == (
+                    '30d11ff3fadd7b3afa2cb60efcf8369a1b42807f17c2905653cd221da648b888')
+            colors = args.map.with_suffix('.rgb.npy')
+            if pool and colors.is_file():
+                survey.load_rgb(colors)
+            def reseed(seed):
+                with feed.lock:
+                    survey.set_seed(seed)
+                    feed.layers.pop('match', None)
+            def snapshot():
+                with feed.lock:
+                    data = feed.snapshot()
+                return dict(project(data), preview=survey.pose is None, pool25=pool,
+                            canSeed=not args.demo, initial=survey.seed,
+                            replay=pool and os.getenv('ROS_DOMAIN_ID') == '127')
+            if not args.demo:
+                server.reseed = reseed
+            server.snapshot = snapshot
         else:
             server.snapshot = demo if args.demo else feed.snapshot
         server.network = lambda: monitor_links(args.network_port, network_key) if args.network_port else []
