@@ -126,6 +126,18 @@ def monitor_links(port, key):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 8
+
+    def handle(self):
+        # A speculative TCP connection must not block other clients in accept().
+        if isinstance(self.connection, ssl.SSLSocket):
+            try:
+                self.connection.do_handshake()
+            except (ssl.SSLError, ConnectionError, TimeoutError) as exc:
+                print('[Quest TLS]', getattr(exc, 'reason', type(exc).__name__), file=sys.stderr)
+                return
+        super().handle()
+
     def log_message(self, *_):
         pass
 
@@ -159,6 +171,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in FILES:
             data = FILES[self.path].read_bytes()
             if self.path == '/':
+                print('[Quest HTTP] page requested', file=sys.stderr)
                 data = data.replace(b'<title>', b'<meta name="xr-events"><title>')
             mime = 'text/html' if self.path == '/' else 'text/javascript'
         else:
@@ -241,7 +254,7 @@ def main():
         if args.https:
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain(*args.https[1:])
-            server.socket = ctx.wrap_socket(server.socket, server_side=True)
+            server.socket = ctx.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
         feed = Feed()
         if not args.demo:
             import rclpy

@@ -4,9 +4,11 @@ import os
 from pathlib import Path
 import pty
 import signal
+import socket
 import ssl
 import subprocess
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 import cv2
@@ -34,6 +36,9 @@ try:
         pem = Path.home() / '.config/njord/quest-ar/wifi.pem'
         assert not pem.stat().st_mode & 0o077
         ctx = ssl.create_default_context(cafile=str(pem))
+        address = urlsplit(base)
+        with socket.create_connection((address.hostname, address.port), timeout=2):
+            assert urlopen(base, context=ctx, timeout=2).status == 200
         for endpoint in ('state','network','map'):
             try:
                 urlopen(base+endpoint, context=ctx)
