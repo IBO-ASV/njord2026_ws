@@ -102,26 +102,27 @@ scripts/operations/run_agx_pair.sh ground --rmw fastdds
 ドメインを設定する必要があります。systemdのAGXサービスは既定のCycloneDDSで起動します。
 launchの変更後は `robot` パッケージを再ビルドしてください。
 
-Groundの起動時にQuest 3Sでも監視するには、launch引数の前に
-`--quest <GroundのLAN IPv4>`を指定します。
+Groundを起動すると、端末にQuest 3S用のネットワーク監視QRコードが表示されます。
+初回はワークスペースのルートでサブモジュールを取得してください。
 
 ```bash
-scripts/operations/run_agx_pair.sh ground --quest 192.168.1.1
-# 両端でFast DDSを使う場合
-scripts/operations/run_agx_pair.sh ground --rmw fastdds --quest 192.168.1.1
+git submodule update --init tools/ros2_shell_monitor
+scripts/operations/run_agx_pair.sh ground
 ```
 
-Groundには`--quest`対応の`~/ros2_shell_monitor/monitor.py`とcurlが必要です。
+既定の待ち受けアドレスは`192.168.1.1`です。変更する場合はlaunch引数の前に
+`--quest <GroundのLAN IPv4>`を指定してください。
+Groundにはcurlと、`/usr/bin/python3 -I`で利用できるOpenCVのQRコード生成機能が必要です。
 AGXにはSSH BatchModeで接続します。接続先は`NJORD_AGX_SSH`（既定は`ibo@ibo-agx-orin`）、
 AGXのUDP試験先は`NJORD_AGX_ADDRESS`（未指定時は`192.168.1.5`）です。
 監視用Probeは両端ともDomain 126で、Groundで選択したRMWを使います。
 実行中の船体ノードの設定や受信状況は別途確認してください。
 
 ダッシュボードは空きポートで起動し、Groundの終了時に停止します。
-QRコードを再表示するには、起動時の`Show QR again`に続く`cat`コマンドを別端末で実行してください。
+ログにリダイレクトした場合やQRコードを再表示する場合は、起動時の`Show QR again`に続く`cat`コマンドを別端末で実行してください。
 キーを含むため端末出力は共有せず、信頼できる隔離LANでのみ使ってください。
 ダッシュボードの起動に失敗するとGroundのlaunchも開始しません。監視なしで起動する場合は
-`--quest`とそのIPアドレスを省略してください。
+`scripts/operations/run_agx_pair.sh ground --no-quest`を実行してください。
 
 Fast DDSで試験する別端末では、ROSとworkspaceをsourceした後に以下を設定します。
 

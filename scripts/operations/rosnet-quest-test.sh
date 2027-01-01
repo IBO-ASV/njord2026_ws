@@ -40,9 +40,13 @@ if [[ ${RUNTIME_DIRECTORY:-} != "$run_dir" ]]; then
     echo "監視画面を起動できませんでした。journalctl --user -u $unit -n 15 でログを確認してください。" >&2
     exit 1
 fi
-cd ~/ros2_shell_monitor
+cd "$ops/../../tools/ros2_shell_monitor"
+history_file="$HOME/quest_test.sqlite"
+if [[ -f "$HOME/ros2_shell_monitor/quest_test.sqlite" ]]; then
+    history_file="$HOME/ros2_shell_monitor/quest_test.sqlite"
+fi
 source /opt/ros/jazzy/setup.bash
-source ~/njord2026_ws/scripts/operations/agx_dds.bash ground
+source "$ops/agx_dds.bash" ground
 export ROS_DOMAIN_ID=93
 host=ibo@ibo-agx-orin
 # Recreate the AGX probe on each SSH connection. No separate node or fixed PID.
@@ -53,4 +57,4 @@ ROSNET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(6))')
 export ROSNET_KEY
 printf 'Quest  %s#panel\nROSNET_KEY  %s\n' "$url" "$ROSNET_KEY"
 exec python3 -B monitor.py dashboard --local ground --ssh "agx=$host" --ssh-init "$setup" \
-  --probe-ip ground=192.168.1.1 --probe-ip agx=192.168.1.5 --bind 192.168.1.1 --port 8766 --history ./quest_test.sqlite
+  --probe-ip ground=192.168.1.1 --probe-ip agx=192.168.1.5 --bind 192.168.1.1 --port 8766 --history "$history_file"

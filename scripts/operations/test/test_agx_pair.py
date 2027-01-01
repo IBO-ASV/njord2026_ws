@@ -49,7 +49,7 @@ def test_helper_selects_interface_and_disables_critical_link(tmp_path, role, ove
     elif override:
         env['NJORD_AGX_ADDRESS'] = override
         env['TEST_AGX_ADDRESS'] = override
-    result = subprocess.run(['bash', str(helper), role], env=env, capture_output=True, text=True)
+    result = subprocess.run(['bash', str(helper), role, '--no-quest'], env=env, capture_output=True, text=True)
     if error:
         assert result.returncode == 1
         assert error in result.stderr
@@ -94,7 +94,7 @@ def test_fastdds_does_not_use_custom_profiles_or_route(tmp_path, role):
     ros2.write_text('#!/usr/bin/python3\nimport json,os,sys\nprint(json.dumps({"args":sys.argv[1:], "env":dict(os.environ)}))\n')
     ros2.chmod(0o755)
     env = dict(os.environ, FASTRTPS_DEFAULT_PROFILES_FILE='/stale.xml', CYCLONEDDS_URI='/stale.xml')
-    result = subprocess.run(['bash', str(helper), role, '--rmw', 'fastdds', 'enable_nav2:=false'], env=env, capture_output=True, text=True, check=True)
+    result = subprocess.run(['bash', str(helper), role, '--rmw', 'fastdds', '--no-quest', 'enable_nav2:=false'], env=env, capture_output=True, text=True, check=True)
     data = json.loads(result.stdout)
     assert data['env']['RMW_IMPLEMENTATION'] == 'rmw_fastrtps_cpp'
     assert data['env']['ROS_DOMAIN_ID'] == '126'
@@ -144,17 +144,20 @@ ros2() {
   kill -0 "$dashboard"
 }
 """)
-    monitor = tmp_path / 'ros2_shell_monitor/monitor.py'
-    monitor.parent.mkdir()
+    monitor = tmp_path / 'tools/ros2_shell_monitor/monitor.py'
+    monitor.parent.mkdir(parents=True)
     monitor.write_text("""
 import http.server, os, subprocess, sys
 args = sys.argv
-assert args[args.index('--quest')+1] == '192.168.1.1'
+ip = '192.168.1.1' if os.environ['RMW_IMPLEMENTATION'] == 'rmw_cyclonedds_cpp' else '10.42.0.1'
+assert args[args.index('--quest')+1] == ip
+assert 'ground=' + ip in args
 setup = args[args.index('--ssh-init')+1]
 remote = subprocess.check_output(['bash', '-ec', setup + '\\necho "$ROS_DOMAIN_ID $RMW_IMPLEMENTATION"'], text=True)
 assert remote.strip() == '126 ' + os.environ['RMW_IMPLEMENTATION']
 with http.server.HTTPServer(('127.0.0.1', 0), http.server.SimpleHTTPRequestHandler) as server:
     print(f'http://127.0.0.1:{server.server_port}/', flush=True)
+    print('ROSNET_KEY private-test-key', flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -162,9 +165,10 @@ with http.server.HTTPServer(('127.0.0.1', 0), http.server.SimpleHTTPRequestHandl
 """)
     env = dict(os.environ, HOME=str(tmp_path), XDG_RUNTIME_DIR=str(tmp_path),
                NJORD_GROUND_CYCLONEDDS_URI='<CycloneDDS/>')
-    result = subprocess.run(['bash', str(scripts / 'run_agx_pair.sh'), 'ground', '--quest',
-                             '192.168.1.1', '--rmw', rmw, 'enable_nav2:=false'],
+    opts = [] if rmw == 'cyclonedds' else ['--quest', '10.42.0.1', '--rmw', rmw]
+    result = subprocess.run(['bash', str(scripts / 'run_agx_pair.sh'), 'ground', *opts, 'enable_nav2:=false'],
                             env=env, capture_output=True, text=True, timeout=20, check=True)
+    assert 'private-test-key' not in result.stdout
     assert 'Show QR again:' in result.stdout
     assert 'stopped' in result.stderr
     assert not list(tmp_path.glob('njord-pair.*'))

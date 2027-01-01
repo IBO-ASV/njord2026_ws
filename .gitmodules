@@ -14,3 +14,6 @@
 [submodule "src/driver/gnss/ntripcaster"]
 	path = src/driver/gnss/ntripcaster
 	url = https://github.com/IBO-ASV/ntripcaster.git
+[submodule "tools/ros2_shell_monitor"]
+	path = tools/ros2_shell_monitor
+	url = https://github.com/oswystk15662/ros2_shell_monitor.git
