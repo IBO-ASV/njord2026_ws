@@ -11,8 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import quest_desktop
 
 
-async def check():
-    source = "videotestsrc is-live=true ! video/x-raw,width=640,height=360"
+async def check(width, height, expected):
+    source = f"videotestsrc is-live=true ! video/x-raw,width={width},height={height}"
     if "--xvfb" in sys.argv:
         with patch("builtins.input", return_value="0"):
             source = quest_desktop.select_x11()
@@ -33,7 +33,7 @@ async def check():
                 await viewer.setRemoteDescription(RTCSessionDescription(await response.text(), "answer"))
                 first = await receiver.track.recv()
                 second = await receiver.track.recv()
-                assert (first.width, first.height) == (640, 360) and second.pts > first.pts
+                assert (first.width, first.height) == expected and second.pts - first.pts >= 4400
                 await viewer.close()
                 await server
         finally:
@@ -43,4 +43,6 @@ async def check():
 
 
 if __name__ == "__main__":
-    asyncio.run(asyncio.wait_for(check(), 15))
+    asyncio.run(asyncio.wait_for(check(640, 360, (640, 360)), 15))
+    if "--xvfb" not in sys.argv:
+        asyncio.run(asyncio.wait_for(check(2880, 1800, (1280, 800)), 15))

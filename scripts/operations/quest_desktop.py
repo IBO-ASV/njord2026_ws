@@ -4,6 +4,7 @@ Setup: uv venv --system-site-packages --python /usr/bin/python3 ~/.local/share/n
        uv pip install --python ~/.local/share/njord-quest/bin/python aiortc aiohttp
 """
 import asyncio
+from fractions import Fraction
 import os
 from pathlib import Path
 import re
@@ -77,24 +78,40 @@ def select_screen():
     return bus, handle, fd, int(node)
 
 
+def prepare_frame(sample):
+    caps = sample.get_caps().get_structure(0)
+    w, h = caps.get_value("width"), caps.get_value("height")
+    buf = sample.get_buffer()
+    pixels = np.frombuffer(buf.extract_dup(0, buf.get_size()), np.uint8)
+    frame = av.VideoFrame.from_numpy_buffer(pixels.reshape(h, -1, 4)[:, :w], format="bgra")
+    # Preserve the aspect ratio and use even dimensions for YUV 4:2:0.
+    scale = min(1, 1280 / w, 800 / h)
+    return frame.reformat(width=max(2, int(w * scale) & ~1), height=max(2, int(h * scale) & ~1),
+                          format="yuv420p", interpolation="FAST_BILINEAR")
+
+
 class Desktop(VideoStreamTrack):
     def __init__(self, sink):
         super().__init__()
         self.sink = sink
+        self.start = self.last = None
 
     async def recv(self):
-        pts, base = await self.next_timestamp()
+        # Pull only the newest sample. Never catch up after a slow encode or an idle screen.
+        clock = asyncio.get_running_loop().time
+        if self.last is not None:
+            await asyncio.sleep(max(0, self.last + 1 / 20 - clock()))
         while self.readyState == "live":
             sample = self.sink.emit("try-pull-sample", 0)
             if sample is None:
                 await asyncio.sleep(.01)
                 continue
-            caps = sample.get_caps().get_structure(0)
-            w, h = caps.get_value("width"), caps.get_value("height")
-            buf = sample.get_buffer()
-            pixels = np.frombuffer(buf.extract_dup(0, buf.get_size()), np.uint8)
-            frame = av.VideoFrame.from_ndarray(pixels.reshape(h, -1, 4)[:, :w], format="bgra")
-            frame.pts, frame.time_base = pts, base
+            self.last = clock()
+            if self.start is None:
+                self.start = self.last
+            frame = await asyncio.to_thread(prepare_frame, sample)
+            frame.pts = round((self.last - self.start) * 90000)
+            frame.time_base = Fraction(1, 90000)
             return frame
         raise asyncio.CancelledError
 
