@@ -18,6 +18,9 @@ input,select,button{accent-color:#66ecdd;font:inherit;border-radius:9px;border:1
 button{background:#7dfad9;color:#072427;font-weight:700;cursor:pointer}button:disabled{opacity:.55}input[type=number]{width:6em}
 label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:#b1c7d8;width:100%}
 [hidden]{display:none}#align,#seed{display:flex;gap:8px;flex-wrap:wrap}#seed[hidden],#align[hidden]{display:none}
+#splatControl:not([hidden]){display:flex;gap:5px;flex-wrap:wrap}
+#splatControl label{background:#102533;border:1px solid #496171;border-radius:9px;padding:10px;cursor:pointer}
+#splatControl label:has(:checked){border-color:#7dfad9;color:#7dfad9}
 </style>
 <header><b>NJORD / AR</b><span id="frame">odom</span><span id="state">接続中…</span></header>
 <main id="lite" hidden><h2>Njord · 地図プレビュー</h2>
@@ -26,8 +29,10 @@ label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:
 <footer>
 <button id="enter" disabled>没入型MRを開始</button>
 <select aria-label="表示方式" id="mode"><option value="real">360° MR・実寸 1:1</option><option value="mini">ミニマップ 1:30</option></select>
-<label id="splatControl" hidden>地図<select id="style">
-<option value="dots">丸い点</option><option value="splat">ZED 2i・ガウス表示</option></select></label>
+<div id="splatControl" role="radiogroup" aria-label="地図" hidden>
+<label><input type="radio" name="mapStyle" id="dots" checked>丸い点</label>
+<label><input type="radio" name="mapStyle" id="gaussian">ZED 2i・ガウス表示</label>
+</div>
 <label style="color:#64defe"><input type="checkbox" id="cloud" checked><span id="cloudName">Livox 点群</span></label>
 <details><summary>位置合わせ・表示設定</summary><div>
 <label><input type="checkbox" id="hud" checked>追従パネル</label>

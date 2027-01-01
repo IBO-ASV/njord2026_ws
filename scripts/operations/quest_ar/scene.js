@@ -172,7 +172,7 @@ function draw(d) {
   visibility()
 }
 function visibility() {
-  const gaussian=splats && $('style').value==='splat'
+  const gaussian=splats && $('gaussian').checked
   survey.visible=!!mapPoints && $('survey').checked && !gaussian
   if (splats) splats.visible=$('survey').checked && gaussian
   base.visible = !!data.boat
@@ -180,22 +180,21 @@ function visibility() {
   for (const [name,obj] of Object.entries(layers)) obj.visible = $(name).checked && !!data[name]?.length
   for (const m of materials) m.opacity = Number($('opacity').value)/100
 }
-$('style').onchange=async()=>{
-  const select=$('style')
+$('dots').onchange=$('gaussian').onchange=async()=>{
   $('survey').checked=true
-  if (select.value==='splat' && !splats) {
-    select.disabled=true
+  if ($('gaussian').checked && !splats) {
+    $('dots').disabled=$('gaussian').disabled=true
     $('hint').textContent='ZED 2i の着色点群を読み込み中…'
     try {
       const response=await fetch('/splats',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(12000)})
       if (!response.ok) throw Error('地図を取得できません '+response.status)
       splats=createSplats(await response.arrayBuffer())
       world.add(splats)
-      $('hint').textContent='ZED 2i 着色点 '+data.splats+' 点。未着色の領域は表示しません。'
       report('splats')
-    } catch(e) {select.value='dots';report('splats-error',e)}
-    finally {select.disabled=false}
+    } catch(e) {$('dots').checked=true;report('splats-error',e);return}
+    finally {$('dots').disabled=$('gaussian').disabled=false}
   }
+  $('hint').textContent=$('gaussian').checked?'ZED 2i 着色点 '+data.splats+' 点。未着色の領域は表示しません。':'丸い点で表示しています。'
   visibility()
 }
 document.querySelectorAll('input').forEach(el=>el.oninput=visibility)
