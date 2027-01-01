@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ubuntu 画面共有</title>
+<style>
+body{margin:0;background:#080e14;color:white;font:22px system-ui;text-align:center}
+video{display:block;width:100%;height:calc(100dvh - 76px);object-fit:contain}
+video:fullscreen,video.expanded{height:100dvh}
+button{font:inherit;background:#77f1c5;color:#091219;border:0;border-radius:10px;padding:12px 20px;margin:8px}
+</style>
+<video autoplay muted playsinline></video>
+<span role="status">Ubuntu に接続中…</span>
+<button hidden>全画面で表示</button>
+<script>
+const video=document.querySelector('video'), statusText=document.querySelector('span')
+const button=document.querySelector('button')
+const key=location.hash.slice(1)
+history.replaceState(null,'','/')
+const peer=new RTCPeerConnection({iceServers:[]})
+peer.ontrack=e=>{video.srcObject=new MediaStream([e.track])}
+video.onplaying=()=>{statusText.textContent='';button.hidden=false}
+button.onclick=async()=>{
+  try{await video.requestFullscreen()}
+  catch{video.classList.add('expanded');button.hidden=true}
+}
+video.onclick=()=>{
+  video.classList.remove('expanded')
+  if(video.srcObject)button.hidden=false
+}
+function ended(){
+  video.classList.remove('expanded')
+  if(document.fullscreenElement)document.exitFullscreen()
+  peer.close()
+  video.srcObject=null
+  button.hidden=true
+  statusText.textContent='接続できません。Ubuntu で画面共有を起動し直し、新しいQRコードを読み取ってください。'
+}
+peer.onconnectionstatechange=()=>{
+  if(['failed','closed'].includes(peer.connectionState))ended()
+}
+window.onpagehide=()=>peer.close()
+async function connect(){
+  if(!key)throw Error()
+  peer.addTransceiver('video',{direction:'recvonly'})
+  await peer.setLocalDescription(await peer.createOffer())
+  if(peer.iceGatheringState!=='complete'){
+    await new Promise(resolve=>{
+      peer.onicegatheringstatechange=()=>{if(peer.iceGatheringState==='complete')resolve()}
+      setTimeout(resolve,2500)
+    })
+  }
+  const answer=await fetch('/offer',{method:'POST',headers:{Authorization:'Bearer '+key},body:peer.localDescription.sdp})
+  if(!answer.ok)throw Error()
+  await peer.setRemoteDescription({type:'answer',sdp:await answer.text()})
+}
+connect().catch(ended)
+</script>
+</html>
