@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 base, token = Path(sys.argv[1]).read_text().splitlines()[0].split('#')
-assert base in ('https://192.168.1.1:8771/', 'https://192.168.1.1:8772/')
+assert base in ('https://192.168.1.1:8771/', 'https://192.168.1.1:8772/', 'https://192.168.1.1:8773/')
 ctx = ssl.create_default_context(cafile=Path.home()/'.config/njord/quest-ar/wifi.pem')
 
 

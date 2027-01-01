@@ -105,15 +105,19 @@ class Survey:
 
 def project(data):
     """Never mix unregistered odom data with fixed survey coordinates."""
+    result = {k:data[k] for k in ('fix','battery','heading','front','rear','mission','control','health') if k in data}
+    result['survey'] = True
     match = data.get('match')
     if not match:
-        return {'survey': True}
+        return result
     pose = match['pose']
-    result = dict(survey=True, match=match)
+    result['match'] = match
     for key in ('cloud','plan','trail'):
         if data.get(key):
             result[key] = apply(data[key], pose).round(3).tolist()
     if 'boat' in data:
+        if 'attitude' in data:
+            result['attitude'] = data['attitude']
         x,y,z,yaw = data['boat']
         result['boat'] = [*apply([x,y,z], pose), math.remainder(yaw+pose[3], math.tau)]
     return result

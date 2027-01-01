@@ -150,7 +150,10 @@ ros2() {
 import http.server, os, subprocess, sys
 args = sys.argv
 ip = '192.168.1.1' if os.environ['RMW_IMPLEMENTATION'] == 'rmw_cyclonedds_cpp' else '10.42.0.1'
-assert args[args.index('--quest')+1] == ip
+if '--quest' in args:
+    assert args[args.index('--quest')+1] == ip
+else:
+    assert args[args.index('--bind')+1] == '127.0.0.1' and os.environ['ROSNET_KEY']
 assert 'ground=' + ip in args
 setup = args[args.index('--ssh-init')+1]
 remote = subprocess.check_output(['bash', '-ec', setup + '\\necho "$ROS_DOMAIN_ID $RMW_IMPLEMENTATION"'], text=True)
@@ -165,9 +168,22 @@ with http.server.HTTPServer(('127.0.0.1', 0), http.server.SimpleHTTPRequestHandl
 """)
     env = dict(os.environ, HOME=str(tmp_path), XDG_RUNTIME_DIR=str(tmp_path),
                NJORD_GROUND_CYCLONEDDS_URI='<CycloneDDS/>')
+    (scripts/'quest_ar').mkdir()
+    (scripts/'quest_ar/server.py').write_text("""
+import http.server, os, sys
+assert '--wifi' in sys.argv and '--network-port' in sys.argv and os.environ['ROSNET_KEY']
+with http.server.HTTPServer(('127.0.0.1',0), http.server.SimpleHTTPRequestHandler) as server:
+    print(f'http://127.0.0.1:{server.server_port}/#mr-private',flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+""")
     opts = [] if rmw == 'cyclonedds' else ['--quest', '10.42.0.1', '--rmw', rmw]
     result = subprocess.run(['bash', str(scripts / 'run_agx_pair.sh'), 'ground', *opts, 'enable_nav2:=false'],
                             env=env, capture_output=True, text=True, timeout=20, check=True)
+    assert ('MR / Network' in result.stdout) == (rmw == 'cyclonedds')
+    assert 'mr-private' not in result.stdout
     assert 'private-test-key' not in result.stdout
     assert 'Show QR again:' in result.stdout
     assert 'stopped' in result.stderr

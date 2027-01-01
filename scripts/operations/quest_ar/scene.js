@@ -111,19 +111,70 @@ function createSplats(buffer) {
 }
 
 let mapPoints
-const boat = new T.Mesh(new T.ConeGeometry(.45,1.65,4).rotateX(-Math.PI/2),
-                        material(T.MeshBasicMaterial,0xfff5cf))
-// ROS X forward, Y left, Z up. The display feed carries yaw only.
-const base = new T.Group()
-for (const [axis,color] of [[[1,0,0],0xff4545],[[0,1,0],0x44ff70],[[0,0,1],0x47aaff]]) {
-  base.add(new T.ArrowHelper(xyz(axis),new T.Vector3(),.85,color,.2,.13))
+function axesAt(name,height) {
+  const group=new T.Group()
+  for (const [axis,color] of [[[1,0,0],0xff4545],[[0,1,0],0x44ff70],[[0,0,1],0x47aaff]]) {
+    group.add(new T.ArrowHelper(xyz(axis),new T.Vector3(),.85,color,.2,.13))
+  }
+  const label=document.createElement('canvas')
+  label.width=256;label.height=64
+  const c=label.getContext('2d')
+  c.fillStyle='#07111c';c.fillRect(0,0,256,64)
+  c.fillStyle='white';c.font='bold 40px monospace';c.textAlign='center'
+  c.fillText(name,128,46)
+  const sprite=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(label),depthTest:false}))
+  sprite.position.y=height
+  sprite.scale.set(.68,.17,1)
+  group.add(sprite)
+  world.add(group)
+  return group
 }
-world.add(base)
+const base=axesAt('base_link',1.2), odom=axesAt('odom',.96), mapFrame=axesAt('map',1.44)
+const boat=new T.Group()
+base.add(boat)
+// The AGX URDF uses fixed joints from base_link and box/cylinder visuals.
+async function loadBoat() {
+  const res=await fetch('/vessel.urdf',{headers:{Authorization:'Bearer '+key}})
+  if(!res.ok) throw Error('URDF '+res.status)
+  const doc=new DOMParser().parseFromString(await res.text(),'application/xml')
+  const joints=new Map()
+  for(const joint of doc.querySelectorAll('joint[type="fixed"]')) {
+    if(joint.querySelector('parent').getAttribute('link')==='base_link')
+      joints.set(joint.querySelector('child').getAttribute('link'),joint.querySelector('origin'))
+  }
+  const numbers=(el,k)=>el.getAttribute(k).trim().split(/\s+/).map(Number)
+  for(const link of doc.querySelectorAll('link')) {
+    const name=link.getAttribute('name'), origin=joints.get(name), visual=link.querySelector('visual')
+    if(!visual || (!origin && name!=='base_link')) continue
+    const box=visual.querySelector('box'), cylinder=visual.querySelector('cylinder')
+    let geometry
+    if(box) {
+      const [x,y,z]=numbers(box,'size')
+      geometry=new T.BoxGeometry(y,z,x)
+    } else if(cylinder) {
+      const r=Number(cylinder.getAttribute('radius'))
+      geometry=new T.CylinderGeometry(r,r,Number(cylinder.getAttribute('length')),16)
+    } else continue
+    const object=new T.Mesh(geometry,new T.MeshBasicMaterial({color:0x55efff,wireframe:true}))
+    object.name=name
+    if(origin) {
+      object.position.copy(xyz(numbers(origin,'xyz')))
+      const [r,p,y]=numbers(origin,'rpy')
+      object.rotation.set(-p,y,-r,'YXZ')
+    }
+    boat.add(object)
+  }
+  if(!boat.children.length) throw Error('URDF に表示可能な形状がありません')
+}
+loadBoat().catch(e=>report('URDF',e))
+function orientationROS([x,y,z,w]) {
+  return new T.Quaternion(-y,z,-x,w).normalize()
+}
 const grid = new T.GridHelper(30,30,0x5aa3b7,0x5aa3b7)
 grid.material.transparent = true
 grid.material.opacity = .19
 grid.material.depthWrite = false
-world.add(...Object.values(layers), boat, grid)
+world.add(...Object.values(layers), grid)
 // Keep simulated data identifiable even when immersive mode hides the HTML.
 const label=document.createElement('canvas')
 label.width=256
@@ -141,12 +192,20 @@ function draw(d) {
   hud.draw(d,mapPoints)
   data = d
   if (d.demo && !last) $('walk').checked=true
+  mapFrame.visible=!!(d.survey || d.mapTF)
+  odom.visible=!d.survey || !!d.match
+  if (d.mapTF) {
+    mapFrame.position.copy(xyz(d.mapTF))
+    mapFrame.quaternion.copy(orientationROS(d.mapTF.slice(3)))
+  }
+  const origin=d.match?.pose || [0,0,0,0]
+  odom.position.copy(xyz(origin))
+  odom.rotation.y=origin[3]
   if (d.boat) {
-    boat.position.copy(xyz(d.boat))
-    boat.rotation.y = d.boat[3]
-    base.position.copy(boat.position)
-    base.rotation.y = d.boat[3]
-    center.copy(boat.position)
+    base.position.copy(xyz(d.boat))
+    if(d.attitude) base.quaternion.copy(odom.quaternion).multiply(orientationROS(d.attitude))
+    else base.rotation.y=d.boat[3]
+    center.copy(base.position)
   }
   for (const [name,obj] of Object.entries(layers)) {
     if (!d[name]?.length) continue
@@ -176,7 +235,7 @@ function visibility() {
   survey.visible=!!mapPoints && $('survey').checked && !gaussian
   if (splats) splats.visible=$('survey').checked && gaussian
   base.visible = !!data.boat
-  boat.visible = !!data.boat && !data.replay
+  boat.visible = $('model').checked
   for (const [name,obj] of Object.entries(layers)) obj.visible = $(name).checked && !!data[name]?.length
   for (const m of materials) m.opacity = Number($('opacity').value)/100
 }
@@ -241,6 +300,7 @@ async function poll() {
       $('frame').textContent=d.replay?'25 m · 収録再生':'MAP'
       $('mapControl').hidden=false
       $('splatControl').hidden=!d.splats
+      if (d.replay) $('model').checked=false
       $('walk').checked=!!(d.replay || (d.preview && !d.canSeed))
       $('cloudName').textContent=d.replay?'Livox 再生':'Livox 点群'
       if (d.pool25) {
@@ -308,7 +368,7 @@ function align(pose) {
 let lastFrame=0, moved=false
 const heading=new T.Vector3(), orientation=new T.Quaternion()
 function walk(frame,pose,dt) {
-  if (!$('walk').checked || $('mode').value!=='real') return
+  if ((!adjusting && !$('walk').checked) || $('mode').value!=='real') return
   for (const source of frame.session.inputSources) {
     if (source.handedness!=='left' || !source.gamepad) continue
     const axes=source.gamepad.axes
@@ -320,12 +380,52 @@ function walk(frame,pose,dt) {
     heading.y=0
     if (heading.length()<.1) return
     heading.normalize()
-    const step=1.5*dt*(Math.min(magnitude,1)-.18)/(.82*magnitude)
+    const step=(adjusting ? .4 : 1.5)*dt*(Math.min(magnitude,1)-.18)/(.82*magnitude)
     // Translate the displayed scene opposite the desired horizontal motion.
     anchor.position.x+=step*(heading.z*x+heading.x*y)
     anchor.position.z+=step*(heading.z*y-heading.x*x)
-    if (!moved) {moved=true;hud.walking(true);report('walk')}
+    if (!adjusting && !moved) {moved=true;hud.walking(true);report('walk')}
     return
+  }
+}
+let adjusting=null, aHeld=false, bHeld=false
+const up=new T.Vector3(0,1,0), pivot=new T.Vector3()
+function finishAdjustment(cancel=false) {
+  if (adjusting && cancel) {
+    anchor.position.copy(adjusting.position)
+    anchor.rotation.y=adjusting.yaw
+  }
+  adjusting=null
+  hud.adjust(false)
+}
+function rightStick(frame,pose,dt) {
+  const pad=Array.from(frame.session.inputSources).find(s=>s.handedness==='right')?.gamepad
+  if (!pad) {
+    if (adjusting) finishAdjustment(true)
+    aHeld=bHeld=false
+    return
+  }
+  const a=pad.buttons[4]?.pressed, b=pad.buttons[5]?.pressed
+  if (a && !aHeld && anchor.visible && $('mode').value==='real') {
+    if (adjusting) finishAdjustment()
+    else {
+      adjusting={position:anchor.position.clone(),yaw:anchor.rotation.y}
+      hud.adjust(true)
+    }
+  }
+  if (b && !bHeld && adjusting) finishAdjustment(true)
+  aHeld=a; bHeld=b
+  const x=pad.axes[2]||0, y=pad.axes[3]||0
+  if (!adjusting) {
+    if (Math.abs(y)>.2) hud.scroll(y,dt)
+    return
+  }
+  if (Math.abs(y)>.2) anchor.position.y-=y*dt*.35
+  if (Math.abs(x)>.2) {
+    const angle=-x*dt*.45
+    pivot.copy(pose.transform.position)
+    anchor.position.sub(pivot).applyAxisAngle(up,angle).add(pivot)
+    anchor.rotation.y+=angle
   }
 }
 let firstFrame=false, reset=false
@@ -343,8 +443,9 @@ $('enter').onclick=async()=>{
     session=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['layers']})
     report('session-'+session.environmentBlendMode)
     if (session.environmentBlendMode==='opaque') throw Error('パススルーを利用できません')
-    session.addEventListener('select',()=>{place=true;reset=false;hud.realign(false)})
+    session.addEventListener('select',()=>{finishAdjustment();place=true;reset=false;hud.realign(false)})
     session.addEventListener('end',()=>{
+      finishAdjustment()
       place=false
       reset=false
       hud.realign(false)
@@ -359,6 +460,7 @@ $('enter').onclick=async()=>{
     await renderer.xr.setSession(session)
     report('ready')
     renderer.xr.getReferenceSpace().addEventListener('reset',()=>{
+      finishAdjustment()
       // Re-anchoring a live full-scale overlay requires a known physical viewpoint.
       if (data.replay || data.demo || $('mode').value==='mini') {
         place=true
@@ -385,6 +487,7 @@ renderer.setAnimationLoop((time,frame)=>{
   const pose=frame?.getViewerPose(renderer.xr.getReferenceSpace())
   if (pose && place) align(pose)
   anchor.visible=!reset && !place && last>0 && performance.now()-last<3000 && (!frame || !!pose)
+  if (pose) rightStick(frame,pose,dt)
   if (pose && anchor.visible) walk(frame,pose,dt)
   layers.cloud.material.size=frame?8:3
   survey.material.size=frame?5:3

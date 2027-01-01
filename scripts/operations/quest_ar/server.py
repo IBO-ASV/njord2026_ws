@@ -38,6 +38,7 @@ def demo():
 class Feed:
     def __init__(self):
         self.layers = {}
+        self.images = {}
         self.lock = threading.Lock()
 
     def put(self, name, values):
@@ -45,7 +46,9 @@ class Feed:
 
     def snapshot(self):
         now = time.monotonic()
-        return {k: v for k, (stamp, v) in self.layers.copy().items() if now-stamp < 3}
+        data = {k: v for k, (stamp, v) in self.layers.copy().items() if now-stamp < 3}
+        data.update({k: stamp for k,(stamp,_) in self.images.copy().items() if now-stamp < 1})
+        return data
 
 
 def subscribe(feed, survey=None):
@@ -94,7 +97,84 @@ def subscribe(feed, survey=None):
         except (TransformException, ValueError, AssertionError, KeyError) as exc:
             node.get_logger().warning(str(exc), throttle_duration_sec=5)
 
+    from geometry_msgs.msg import PoseWithCovarianceStamped
+    from sensor_msgs.msg import NavSatFix, CompressedImage, Image
+    from std_msgs.msg import Float32
+
+    def listen(kind, topic, callback):
+        node.create_subscription(kind, topic, callback, qos_profile_sensor_data)
+
+    def fix(msg):
+        if msg.status.status >= 0 and abs(msg.latitude)<=90 and abs(msg.longitude)<=180:
+            feed.put('fix', [msg.latitude, msg.longitude])
+        else:
+            feed.layers.pop('fix', None)
+
+    def compass(msg):
+        q = msg.pose.pose.orientation
+        if abs(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w-1)<.01:
+            yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+            feed.put('heading', (90-math.degrees(yaw))%360)
+
+    listen(NavSatFix, '/sensor/vehicle_gnss/fix/raw', fix)
+    listen(PoseWithCovarianceStamped, '/sensor/vehicle_gnss/compass/raw', compass)
+    listen(Float32, '/gui/battery_percent',
+           lambda m: feed.put('battery', m.data) if 0<=m.data<=100 else None)
+    try:
+        from mission_interfaces.msg import MissionStatus
+        from control_interfaces.msg import ControlState
+        from health_interfaces.msg import HealthState
+    except ImportError:
+        node.get_logger().warning('Mission messages unavailable. Source install/setup.bash.')
+    else:
+        def mission(m):
+            feed.put('mission', dict(task=m.task_id, state=m.state, stage=m.stage,
+                     progress=round(100*m.progress) if math.isfinite(m.progress) else None,
+                     message=m.message, execution=m.execution_id, profile=m.active_nav2_profile,
+                     reasons=list(m.inhibit_reasons)))
+        def control(m):
+            feed.put('control', dict(mode=m.requested_mode, source=m.effective_source,
+                     auto=m.auto_permitted, stop=m.emergency_stop, reasons=list(m.inhibit_reasons)))
+        def health(m):
+            feed.put('health', [[s.name,s.state,s.message] for s in m.signals])
+        listen(MissionStatus, '/mission/status', mission)
+        listen(ControlState, '/control/state', control)
+        listen(HealthState, '/health/state', health)
+
+    def video(name, msg):
+        now = time.monotonic()
+        if now-feed.images.get(name,(-10,None))[0] < .16:
+            return
+        if isinstance(msg, CompressedImage):
+            jpeg = bytes(msg.data)
+            if not jpeg.startswith(b'\xff\xd8'):
+                return
+        else:
+            if msg.encoding not in ('rgb8','bgr8') or len(msg.data)!=msg.height*msg.step or msg.step<3*msg.width:
+                return
+            import cv2
+            image = np.frombuffer(msg.data, np.uint8).reshape(msg.height,msg.step)[:,:3*msg.width].reshape(msg.height,msg.width,3)
+            if msg.encoding == 'rgb8':
+                image = image[:,:,::-1]
+            ok, encoded = cv2.imencode('.jpg',image,[cv2.IMWRITE_JPEG_QUALITY,75])
+            if not ok:
+                return
+            jpeg = encoded.tobytes()
+        feed.images[name] = (now,jpeg)
+    listen(CompressedImage,'/ground_video/image/compressed',lambda m:video('front',m))
+    listen(CompressedImage,'/ground_video/back_cam_jpeg/compressed',lambda m:video('rear',m))
+    listen(Image,'/ground_video/back_cam/image_raw',lambda m:video('rear',m))
+
     def vessel():
+        if not survey:
+            try:
+                mapped = tf.lookup_transform('odom','map',Time())
+                tr = mapped.transform
+                if not Time.from_msg(mapped.header.stamp).nanoseconds or abs((node.get_clock().now()-Time.from_msg(mapped.header.stamp)).nanoseconds)<3e9:
+                    a,b = tr.translation,tr.rotation
+                    feed.put('mapTF',[a.x,a.y,a.z,b.x,b.y,b.z,b.w])
+            except TransformException:
+                pass
         try:
             stamped = tf.lookup_transform('odom', 'base_link', Time())
         except TransformException:
@@ -104,6 +184,7 @@ def subscribe(feed, survey=None):
         p, q = stamped.transform.translation, stamped.transform.rotation
         yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
         if all(map(math.isfinite, (p.x,p.y,p.z,yaw))):
+            feed.put('attitude',[q.x,q.y,q.z,q.w])
             feed.put('boat', [p.x,p.y,p.z,yaw])
 
     for key, topic in [('cloud','/gui/livox/splat_map'), ('plan','/planned_path_marker'),
@@ -177,7 +258,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path == '/splats':
+        if self.path in ('/front.jpg','/rear.jpg','/vessel.urdf'):
+            if not self.authorized():
+                return self.send_error(403)
+            if self.path == '/vessel.urdf':
+                data = (ROOT.parents[2]/'src/bringup/robot/urdf/robot_agx.urdf_modified.urdf').read_bytes()
+                mime = 'application/xml'
+            else:
+                stamp,data = self.server.images.get(self.path[1:-4], (0,None))
+                if not data or time.monotonic()-stamp>1:
+                    self.send_response(204)
+                    self.end_headers()
+                    return
+                mime = 'image/jpeg'
+        elif self.path == '/splats':
             if not self.authorized():
                 return self.send_error(403)
             data = self.server.splats
@@ -199,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             return self.send_error(404)
         self.send_response(200)
-        self.send_header('Content-Type', mime if self.path == '/splats' else mime+'; charset=utf-8')
+        self.send_header('Content-Type', mime if self.path == '/splats' or mime == 'image/jpeg' else mime+'; charset=utf-8')
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Referrer-Policy', 'no-referrer')
@@ -278,6 +372,7 @@ def main():
             ctx.load_cert_chain(*args.https[1:])
             server.socket = ctx.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
         feed = Feed()
+        server.images = feed.images
         if not args.demo:
             import rclpy
             node, listener = subscribe(feed, survey)

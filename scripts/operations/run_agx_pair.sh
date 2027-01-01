@@ -16,7 +16,7 @@ ar_pid=
 monitor_key=
 map_args=()
 quest_ip=
-if [[ $role == ground ]]; then quest_ip=192.168.1.1; fi
+if [[ $role == ground ]]; then quest_ip=192.168.1.1; mr=true; fi
 while (($#)); do
   case "$1" in
     --mr) mr=true; shift ;;
@@ -38,13 +38,14 @@ while (($#)); do
       mr=true
       map_args+=("${@:1:n}")
       shift "$n" ;;
-    --no-quest) quest_ip=; shift ;;
+    --no-quest) mr=false; quest_ip=; shift ;;
     --rmw|--quest)
       [[ -n ${2:-} ]] || { echo "Missing $1 value" >&2; exit 64; }
       if [[ $1 == --rmw ]]; then
         rmw=$2
       else
         [[ $role == ground ]] || { echo '--quest requires ground' >&2; exit 64; }
+        mr=false
         quest_ip=$2
       fi
       shift 2 ;;
