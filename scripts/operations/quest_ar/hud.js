@@ -56,7 +56,7 @@ function network(panel,links,stale) {
   }
 }
 
-function plot(panel,d,range,stale,points,reset) {
+function plot(panel,d,range,stale,points,reset,moved) {
   const {c,text,clear}=panel
   clear()
   if(reset) {
@@ -66,7 +66,7 @@ function plot(panel,d,range,stale,points,reset) {
     return
   }
   const boat=d.boat, x=boat?.[0]??0, y=boat?.[1]??0
-  const state=(d.replay?'再生 · ':'')+(d.survey?(d.preview?'地図のみ':d.match?'ICP '+d.match.rmse+' m':'未照合'):d.demo?'DEMO':boat?'船体中心':d.cloud?.length||d.plan?.length||d.trail?.length?'odom 原点中心':'ROS データ待ち')
+  const state=moved?'仮想移動中 · トリガーで戻る':(d.replay?'再生 · ':'')+(d.survey?(d.preview?'地図のみ':d.match?'ICP '+d.match.rmse+' m':'未照合'):d.demo?'DEMO':boat?'船体中心':d.cloud?.length||d.plan?.length||d.trail?.length?'odom 原点中心':'ROS データ待ち')
   text(stale?'受信停止':state,408,53,25,stale||d.demo||!boat?amber:mint,true)
   const scale=180/range
   c.save()
@@ -119,8 +119,9 @@ export function createHud(camera,key) {
   camera.add(group)
   const left=panel(group,-1,'NETWORK',mint), right=panel(group,1,'NAV   /   XY',blue)
   const range=document.getElementById('range')
-  let state={},last=0,points,reset=false
-  const update=()=>plot(right,state,Number(range.value),!last,points,reset)
+  let state={},last=0,points,reset=false,moved=false
+  const update=()=>plot(right,document.getElementById('cloud').checked?state:{...state,cloud:[]},
+    Number(range.value),!last,document.getElementById('survey').checked?points:null,reset,moved)
   range.onchange=update
   update()
   network(left,[],false)
@@ -137,6 +138,7 @@ export function createHud(camera,key) {
   }
   poll()
   return {
+    walking(value) {moved=value;update()},
     realign(value) {reset=value;update()},
     draw(d,map) {points=map;state=d;last=performance.now();update()},
     layout(xr) {

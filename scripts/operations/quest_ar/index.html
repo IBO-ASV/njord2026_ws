@@ -26,11 +26,14 @@ label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:
 <footer>
 <button id="enter" disabled>没入型MRを開始</button>
 <select aria-label="表示方式" id="mode"><option value="real">360° MR・実寸 1:1</option><option value="mini">ミニマップ 1:30</option></select>
+<label id="splatControl" hidden>地図<select id="style">
+<option value="dots">丸い点</option><option value="splat">ZED 2i・ガウス表示</option></select></label>
+<label style="color:#64defe"><input type="checkbox" id="cloud" checked><span id="cloudName">Livox 点群</span></label>
 <details><summary>位置合わせ・表示設定</summary><div>
 <label><input type="checkbox" id="hud" checked>追従パネル</label>
 <select id="range" aria-label="俯瞰図の半径"><option value="15">15 m</option><option value="30" selected>30 m</option><option value="100">100 m</option></select>
-<label style="color:#c3afff" id="mapControl" hidden><input type="checkbox" id="survey" checked>地図</label>
-<label style="color:#64defe"><input type="checkbox" id="cloud" checked>点群</label>
+<label style="color:#c3afff" id="mapControl" hidden><input type="checkbox" id="survey" checked>固定地図</label>
+<label><input type="checkbox" id="walk">左スティックで仮想移動（実寸のみ）</label>
 <label style="color:#7bffb8"><input type="checkbox" id="plan" checked>予定航路</label>
 <label style="color:#ffb15c"><input type="checkbox" id="trail" checked>航跡</label>
 <label>不透明度<input id="opacity" type="range" min="10" max="100" value="75"></label>
@@ -106,7 +109,9 @@ async function showMap() {
     const scale=Math.min(380/Math.max(w,1),860/Math.max(h,1))
     ctx.fillStyle='#83e8ef'
     for (const [x,y] of points) {
-      ctx.fillRect(450-(y-y0)*scale,210-(x-x0)*scale,2,2)
+      ctx.beginPath()
+      ctx.arc(450-(y-y0)*scale,210-(x-x0)*scale,1,0,2*Math.PI)
+      ctx.fill()
     }
     state.textContent='接続済み · 地図 '+points.length+' 点'
     previewPoints=points

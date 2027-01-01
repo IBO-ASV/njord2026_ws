@@ -37,9 +37,15 @@ with tempfile.TemporaryDirectory() as directory:
     survey.set_seed([0,0,0,0])
     assert survey.match(source)
     rgb = Path(directory)/'test.rgb.npy'
-    np.save(rgb, np.full(points.shape, 42, dtype=np.uint8))
+    colors = np.full(points.shape, 42, dtype=np.uint8)
+    colors[0] = [150,135,205]
+    np.save(rgb, colors)
     survey.load_rgb(rgb)
     assert survey.preview[-1][3:] == [42,42,42]
+    packed = np.frombuffer(survey.splats, dtype='<f4').reshape(-1,5)
+    np.testing.assert_allclose(packed[:,:3], points[1:], atol=1e-5)
+    assert np.all((packed[:,3]>=.035) & (packed[:,3]<=.12))
+    assert (packed.view(np.uint8)[:,16:19] == 42).all()
     np.save(rgb, np.zeros((1,3), dtype=np.uint8))
     try:
         survey.load_rgb(rgb)

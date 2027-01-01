@@ -177,7 +177,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path in ('/state', '/network', '/map'):
+        if self.path == '/splats':
+            if not self.authorized():
+                return self.send_error(403)
+            data = self.server.splats
+            if not data:
+                return self.send_error(404)
+            mime = 'application/octet-stream'
+        elif self.path in ('/state', '/network', '/map'):
             if not self.authorized():
                 return self.send_error(403)
             snapshot = {'/state': self.server.snapshot, '/network': self.server.network, '/map': self.server.survey}[self.path]
@@ -192,7 +199,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             return self.send_error(404)
         self.send_response(200)
-        self.send_header('Content-Type', mime+'; charset=utf-8')
+        self.send_header('Content-Type', mime if self.path == '/splats' else mime+'; charset=utf-8')
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Referrer-Policy', 'no-referrer')
@@ -291,13 +298,14 @@ def main():
                 with feed.lock:
                     data = feed.snapshot()
                 return dict(project(data), preview=survey.pose is None, pool25=pool,
-                            canSeed=not args.demo, initial=survey.seed,
+                            canSeed=not args.demo, initial=survey.seed, splats=len(survey.splats)//20,
                             replay=pool and os.getenv('ROS_DOMAIN_ID') == '127')
             if not args.demo:
                 server.reseed = reseed
             server.snapshot = snapshot
         else:
             server.snapshot = demo if args.demo else feed.snapshot
+        server.splats = survey.splats if survey else b''
         server.network = lambda: monitor_links(args.network_port, network_key) if args.network_port else []
         token = secrets.token_urlsafe(24)
         server.auth = ('Bearer '+token).encode()

@@ -38,6 +38,7 @@ class Survey:
     def __init__(self, path, seed):
         points = read_pcd(path)
         self.tree = cKDTree(points)
+        self.splats = b""
         self.preview = points[::math.ceil(len(points)/18000)].round(3).tolist()
         self.set_seed(seed)
 
@@ -47,6 +48,19 @@ class Survey:
             raise ValueError('Expected one RGB triplet per survey point')
         step = math.ceil(len(colors)/18000)
         self.preview = [p+c for p,c in zip(self.preview, colors[::step].tolist())]
+
+        # color.py reserves lavender for points without a matching ZED pixel.
+        seen = (colors != [150,135,205]).any(axis=1)
+        points = self.tree.data[seen]
+        if len(points):
+            # Four float32 values per point: XYZ and the Gaussian sigma in metres,
+            # followed by RGB bytes and one padding byte.
+            distance = cKDTree(points).query(points, k=[5])[0][:,0]
+            records = np.zeros((len(points), 5), dtype='<f4')
+            records[:,:3] = points
+            records[:,3] = np.clip(distance*.6, .035, .12)
+            records.view(np.uint8)[:,16:19] = colors[seen]
+            self.splats = records.tobytes()
 
     def set_seed(self, seed):
         self.seed = seed

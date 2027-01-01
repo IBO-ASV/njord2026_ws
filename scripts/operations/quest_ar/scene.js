@@ -32,7 +32,84 @@ const layers = {
   trail:new T.Line(new T.BufferGeometry(),material(T.LineBasicMaterial,0xffb15c))
 }
 const survey=new T.Points(new T.BufferGeometry(),material(T.PointsMaterial,0xb69eff,{size:3,sizeAttenuation:false}))
+for (const dots of [survey,layers.cloud]) {
+  dots.material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',
+      'if (distance(gl_PointCoord, vec2(0.5)) > 0.5) discard;')
+  }
+}
 world.add(survey)
+let splats
+// Transparent points need far-to-near order. Both eyes share the head direction.
+// Translation does not change this order, so rebuild only after a turn.
+function orderSplats(geometry) {
+  const xyz=geometry.attributes.position.array, count=xyz.length/3
+  const indices=new T.BufferAttribute(new Uint32Array(count),1).setUsage(T.DynamicDrawUsage)
+  const bins=new Uint16Array(count), offsets=new Uint32Array(4096)
+  const previous=new T.Vector3(), direction=new T.Vector3(), view=new T.Matrix4()
+  geometry.computeBoundingSphere()
+  const {center,radius}=geometry.boundingSphere
+  geometry.setIndex(indices)
+  return function(_,scene,camera) {
+    view.multiplyMatrices(camera.matrixWorldInverse,this.matrixWorld)
+    const e=view.elements
+    direction.set(e[2],e[6],e[10]).normalize()
+    if (direction.dot(previous)>.9994) return
+    previous.copy(direction)
+    const scale=2047/Math.max(radius,.01), origin=2048-direction.dot(center)*scale
+    const {x,y,z}=direction
+    offsets.fill(0)
+    for(let i=0,j=0;i<count;i++,j+=3) {
+      const bin=Math.floor(origin+scale*(x*xyz[j]+y*xyz[j+1]+z*xyz[j+2]))
+      bins[i]=bin
+      offsets[bin]++
+    }
+    let start=0
+    for(let i=0;i<offsets.length;i++) {
+      const n=offsets[i]
+      offsets[i]=start
+      start+=n
+    }
+    for(let i=0;i<count;i++) indices.array[offsets[bins[i]]++]=i
+    indices.needsUpdate=true
+  }
+}
+
+function createSplats(buffer) {
+  const count=buffer.byteLength/20
+  if (!Number.isInteger(count) || count!==data.splats) throw Error('地図のデータ長が一致しません')
+  const points=new Float32Array(count*3), colors=new Float32Array(count*3)
+  const widths=new Float32Array(count), bytes=new Uint8Array(buffer), values=new DataView(buffer)
+  const color=new T.Color()
+  for(let i=0,j=0;i<count;i++,j+=20) {
+    points[3*i]=-values.getFloat32(j+4,true)
+    points[3*i+1]=values.getFloat32(j+8,true)
+    points[3*i+2]=-values.getFloat32(j,true)
+    widths[i]=values.getFloat32(j+12,true)
+    color.setRGB(bytes[j+16]/255,bytes[j+17]/255,bytes[j+18]/255,T.SRGBColorSpace).toArray(colors,3*i)
+  }
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.BufferAttribute(points,3))
+  geometry.setAttribute('color',new T.BufferAttribute(colors,3))
+  geometry.setAttribute('sigma',new T.BufferAttribute(widths,1))
+  const m=material(T.PointsMaterial,0xffffff,{vertexColors:true,sizeAttenuation:false})
+  m.onBeforeCompile=shader=>{
+    shader.vertexShader='attribute float sigma;\n'+shader.vertexShader.replace('gl_PointSize = size;', `
+      float projected = projectionMatrix[1][1] * scale * length(modelViewMatrix[0].xyz);
+      gl_PointSize = clamp(5.0 * sigma * projected / max(.01, -mvPosition.z), 2.0, 72.0);
+    `)
+    shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>', `
+      vec2 uvPoint = gl_PointCoord - 0.5;
+      float r2 = dot(uvPoint,uvPoint);
+      if (r2 > .25) discard;
+      diffuseColor.a *= exp(-12.5*r2);
+    `)
+  }
+  const obj=new T.Points(geometry,m)
+  obj.onBeforeRender=orderSplats(geometry)
+  return obj
+}
+
 let mapPoints
 const boat = new T.Mesh(new T.ConeGeometry(.45,1.65,4).rotateX(-Math.PI/2),
                         material(T.MeshBasicMaterial,0xfff5cf))
@@ -63,6 +140,7 @@ let data = {}, last = 0, place = false
 function draw(d) {
   hud.draw(d,mapPoints)
   data = d
+  if (d.demo && !last) $('walk').checked=true
   if (d.boat) {
     boat.position.copy(xyz(d.boat))
     boat.rotation.y = d.boat[3]
@@ -94,11 +172,31 @@ function draw(d) {
   visibility()
 }
 function visibility() {
-  survey.visible=!!mapPoints && $("survey").checked
+  const gaussian=splats && $('style').value==='splat'
+  survey.visible=!!mapPoints && $('survey').checked && !gaussian
+  if (splats) splats.visible=$('survey').checked && gaussian
   base.visible = !!data.boat
   boat.visible = !!data.boat && !data.replay
   for (const [name,obj] of Object.entries(layers)) obj.visible = $(name).checked && !!data[name]?.length
   for (const m of materials) m.opacity = Number($('opacity').value)/100
+}
+$('style').onchange=async()=>{
+  const select=$('style')
+  $('survey').checked=true
+  if (select.value==='splat' && !splats) {
+    select.disabled=true
+    $('hint').textContent='ZED 2i の着色点群を読み込み中…'
+    try {
+      const response=await fetch('/splats',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(12000)})
+      if (!response.ok) throw Error('地図を取得できません '+response.status)
+      splats=createSplats(await response.arrayBuffer())
+      world.add(splats)
+      $('hint').textContent='ZED 2i 着色点 '+data.splats+' 点。未着色の領域は表示しません。'
+      report('splats')
+    } catch(e) {select.value='dots';report('splats-error',e)}
+    finally {select.disabled=false}
+  }
+  visibility()
 }
 document.querySelectorAll('input').forEach(el=>el.oninput=visibility)
 $('mode').onchange=()=>{ $('align').hidden = $('mode').value !== 'real' }
@@ -143,6 +241,9 @@ async function poll() {
       survey.geometry.computeBoundingBox()
       $('frame').textContent=d.replay?'25 m · 収録再生':'MAP'
       $('mapControl').hidden=false
+      $('splatControl').hidden=!d.splats
+      $('walk').checked=!!(d.replay || (d.preview && !d.canSeed))
+      $('cloudName').textContent=d.replay?'Livox 再生':'Livox 点群'
       if (d.pool25) {
         $('pool').hidden=false
         if (d.replay) {
@@ -162,7 +263,8 @@ async function poll() {
     feedStatus=status
     last = performance.now()
     const match=d.match?'ICP '+d.match.rmse+' m · '+Math.round(d.match.overlap*100)+'% / ':d.survey?(d.preview?'地図のみ / ':'未照合 / '):''
-    $('state').textContent = match+(mapPoints?'地図 '+mapPoints.length+' 点  /  ':'')+(d.demo?'DEMO  ·  ':'')+(d.replay?(d.boat?'収録 base_link':'収録 TF なし'):d.boat?'船体位置あり':'船体位置なし')+'  /  '+(d.cloud?.length||0)+' 点'
+    const count=splats?.visible?d.splats:mapPoints?.length
+    $('state').textContent = match+(count?'地図 '+count+' 点  /  ':'')+(d.demo?'DEMO  ·  ':'')+(d.replay?(d.boat?'収録 base_link':'収録 TF なし'):d.boat?'船体位置あり':'船体位置なし')+'  /  '+($('cloud').checked?(d.cloud?.length||0)+' 点':'Livox 非表示')
   } catch (e) {
     if(feedStatus!=='failed') report('data',e)
     feedStatus='failed'
@@ -201,6 +303,31 @@ function align(pose) {
     world.position.copy(xyz(['x','y','z'].map(id=>Number($(id).value)))).negate()
   }
   place=false
+  moved=false
+  hud.walking(false)
+}
+let lastFrame=0, moved=false
+const heading=new T.Vector3(), orientation=new T.Quaternion()
+function walk(frame,pose,dt) {
+  if (!$('walk').checked || $('mode').value!=='real') return
+  for (const source of frame.session.inputSources) {
+    if (source.handedness!=='left' || !source.gamepad) continue
+    const axes=source.gamepad.axes
+    const [x,y]=axes.length>=4?[axes[2],axes[3]]:axes
+    const magnitude=Math.hypot(x,y)
+    if (!(magnitude>.18)) continue
+    const q=pose.transform.orientation
+    heading.set(0,0,-1).applyQuaternion(orientation.set(q.x,q.y,q.z,q.w))
+    heading.y=0
+    if (heading.length()<.1) return
+    heading.normalize()
+    const step=1.5*dt*(Math.min(magnitude,1)-.18)/(.82*magnitude)
+    // Translate the displayed scene opposite the desired horizontal motion.
+    anchor.position.x+=step*(heading.z*x+heading.x*y)
+    anchor.position.z+=step*(heading.z*y-heading.x*x)
+    if (!moved) {moved=true;hud.walking(true);report('walk')}
+    return
+  }
 }
 let firstFrame=false, reset=false
 const supported=await navigator.xr?.isSessionSupported('immersive-ar').catch(()=>false)
@@ -222,6 +349,7 @@ $('enter').onclick=async()=>{
       place=false
       reset=false
       hud.realign(false)
+      hud.walking(false)
       report('end')
       if (firstFrame) $('hint').textContent='描画開始前にMRが終了しました。Groundの[Quest XR]ログを確認してください。'
       requestAnimationFrame(preview)
@@ -252,10 +380,13 @@ $('enter').onclick=async()=>{
 preview()
 draw({})
 poll()
-renderer.setAnimationLoop((_,frame)=>{
+renderer.setAnimationLoop((time,frame)=>{
+  const dt=Math.max(0,Math.min(.05,(time-lastFrame)/1000))
+  lastFrame=time
   const pose=frame?.getViewerPose(renderer.xr.getReferenceSpace())
   if (pose && place) align(pose)
   anchor.visible=!reset && !place && last>0 && performance.now()-last<3000 && (!frame || !!pose)
+  if (pose && anchor.visible) walk(frame,pose,dt)
   layers.cloud.material.size=frame?8:3
   survey.material.size=frame?5:3
   hud.layout(!!frame)

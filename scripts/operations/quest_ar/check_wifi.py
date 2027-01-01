@@ -39,7 +39,7 @@ try:
         address = urlsplit(base)
         with socket.create_connection((address.hostname, address.port), timeout=2):
             assert urlopen(base, context=ctx, timeout=2).status == 200
-        for endpoint in ('state','network','map'):
+        for endpoint in ('state','network','map','splats'):
             try:
                 urlopen(base+endpoint, context=ctx)
             except HTTPError as exc:
