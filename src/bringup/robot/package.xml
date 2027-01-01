@@ -27,7 +27,7 @@
   <exec_depend>adnav_driver</exec_depend>
   <exec_depend>diagnostic_monitors</exec_depend>
   <exec_depend>drogger_wired_flex</exec_depend>
-  <exec_depend>dwb_core</exec_depend>
+  <depend>dwb_core</depend>
   <exec_depend>dwb_critics</exec_depend>
   <exec_depend>dwb_plugins</exec_depend>
   <exec_depend>foxglove_bridge</exec_depend>

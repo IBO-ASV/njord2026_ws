@@ -224,7 +224,7 @@ class MissionManager(Node):
         super().__init__("mission_manager")
         self.declare_parameter("pool_final_only", False)
         self.declare_parameter("pool_round_trip_m", 0.0)
-        self.declare_parameter("yaw_trial_heading_kp", 0.0)
+        self.declare_parameter("yaw_trial_heading_kp", 1.0)
         self.declare_parameter("yaw_verify_large_angles", False)
         self.declare_parameter("registry_file", "")
         self.declare_parameter("docking_stationary_position_tolerance_m", 0.8)

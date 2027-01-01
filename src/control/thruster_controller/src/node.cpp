@@ -197,6 +197,30 @@ ThrusterControllerNode::ThrusterControllerNode(const rclcpp::NodeOptions & optio
     omni_response_rate_ = getDoubleVector("omni.response_rate_per_sec", {});
   }
   validateThrusterConfigs();
+  use_pool_response_ = declare_parameter<bool>("control.pool_response.enabled", false);
+  if (use_pool_response_) {
+    if (input_mode_ != "cmd_vel" || actuator_model_ != "wrench_allocation" || output_mode_ != "force_newton" ||
+      thrusters_.size() != 4 || !use_velocity_feedback_ || !stop_on_feedback_timeout_ ||
+      !std::isfinite(feedback_timeout_sec_) || feedback_timeout_sec_ <= 0 ||
+      kff_surge_ != 0.0 || dob_enable_)
+    {
+      throw std::runtime_error("Pool response requires four ESCs, feedback watchdog and no other FF/DOB");
+    }
+    const auto a = getDoubleVector("control.pool_response.retention", {});
+    const auto b = getDoubleVector("control.pool_response.input_gain", {});
+    if (a.size() != 3 || b.size() != 3) {
+      throw std::runtime_error("Expected three pool response axes");
+    }
+    for (size_t i = 0; i < 3; ++i) {
+      if (!(a[i] > 0 && a[i] < 1 && b[i] > 0 && std::isfinite(b[i])) ||
+        !std::isfinite((1.0 - a[i]) / b[i]))
+      {
+        throw std::runtime_error("Invalid pool response coefficients");
+      }
+      // Solve v = a*v + b*w for the steady commanded wrench.
+      pool_drag_[i] = (1.0 - a[i]) / b[i];
+    }
+  }
 
   const std::string cmd_vel_topic =
     this->declare_parameter<std::string>("topics.cmd_vel", "cmd_vel");
@@ -302,7 +326,7 @@ void ThrusterControllerNode::dutyArrayCallback(const std_msgs::msg::Int16MultiAr
 
 void ThrusterControllerNode::odomCallback(const nav_msgs::msg::Odometry::SharedPtr msg)
 {
-  if ((actuator_model_ == "omni_dynamics" || actuator_model_ == "omni_identified_dynamics") &&
+  if ((use_pool_response_ || actuator_model_ == "omni_dynamics" || actuator_model_ == "omni_identified_dynamics") &&
     (msg->child_frame_id != "base_link" ||
     !std::isfinite(msg->twist.twist.linear.x) ||
     !std::isfinite(msg->twist.twist.linear.y) ||
@@ -311,7 +335,7 @@ void ThrusterControllerNode::odomCallback(const nav_msgs::msg::Odometry::SharedP
     have_feedback_ = false;
     return;
   }
-  if (actuator_model_ == "omni_dynamics" || actuator_model_ == "omni_identified_dynamics") {
+  if (use_pool_response_ || actuator_model_ == "omni_dynamics" || actuator_model_ == "omni_identified_dynamics") {
     const double stamp = static_cast<double>(msg->header.stamp.sec) +
       static_cast<double>(msg->header.stamp.nanosec) * 1e-9;
     const double age = this->now().seconds() - stamp;
@@ -457,6 +481,10 @@ rcl_interfaces::msg::SetParametersResult ThrusterControllerNode::onSetParameters
   std::unordered_set<std::string> seen;
   for (const auto & parameter : parameters) {
     const auto & name = parameter.get_name();
+    if (use_pool_response_ && name == "control.ff.surge") {
+      result.reason = "Cannot add surge feedforward to the pool response";
+      return result;
+    }
     if (name == "static_map.thrusters.forward_gain" ||
       name == "static_map.thrusters.reverse_gain" || name == "static_map.thrusters.offset")
     {
@@ -743,7 +771,8 @@ std::vector<double> ThrusterControllerNode::computeWrench(double dt)
   const double ref_yaw = clamp(latest_cmd_.angular.z, -max_angular_z_, max_angular_z_);
 
   const VelocityControl::Axes reference{ref_surge, ref_sway, ref_yaw};
-  const auto model_wrench = mmgSteadyWrench(reference, mmg_ff_);
+  const auto model_wrench = use_pool_response_ ?
+    poolSteadyWrench(reference, pool_drag_) : mmgSteadyWrench(reference, mmg_ff_);
   const auto regulated = velocity_control_.step(
     reference, {meas_surge_, meas_sway_, meas_yaw_}, dt,
     {kp_surge_, kp_sway_, kp_yaw_}, ki_,

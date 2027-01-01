@@ -15,8 +15,13 @@ thruster_controller_node:
       use_velocity_feedback: true
       feedback_timeout_sec: 0.5
       stop_on_feedback_timeout: true
-      # Synthetic MMG coefficients; tune from real-vessel measurements.
-      # The FF is always enabled. I_zG and J_z only affect acceleration,
+      # Siota 2026-12-27, 0.5 s response to commanded wrench [surge, sway, yaw].
+      # Opt in only with velocity feedback. See docs/experiments/siota_20261227.
+      pool_response:
+        enabled: false
+        retention: [0.66359226, 0.77300949, 0.74582714]
+        input_gain: [0.01092657, 0.00634763, 0.04100848]
+      # Default MMG feedforward. I_zG and J_z only affect acceleration,
       # and therefore are not used in this steady-state FF.
       #
       # u, v [m/s]: body surge and sway; r [rad/s]: yaw rate.

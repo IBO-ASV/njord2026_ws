@@ -1,11 +1,24 @@
 #ifndef THRUSTER_CONTROLLER__MMG_FEEDFORWARD_HPP_
 #define THRUSTER_CONTROLLER__MMG_FEEDFORWARD_HPP_
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
 namespace njord::thruster_controller
 {
+// Clip the empirical feedforward inside the pool data envelope, independently of PID limits.
+inline std::array<double, 3> poolSteadyWrench(
+  const std::array<double, 3> & velocity, const std::array<double, 3> & drag)
+{
+  constexpr std::array<double, 3> limit{0.35, 0.25, 0.35};
+  std::array<double, 3> wrench{};
+  for (size_t i = 0; i < 3; ++i) {
+    wrench[i] = drag[i] * std::clamp(velocity[i], -limit[i], limit[i]);
+  }
+  return wrench;
+}
+
 // Inverse of the simulator's MMG equations at constant body velocity.
 struct MmgFeedforwardParameters
 {

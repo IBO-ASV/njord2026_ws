@@ -50,7 +50,7 @@ controller_server:
       max_acceleration: 0.25
       max_yaw_acceleration: 0.5
       position_gain: 0.8
-      yaw_gain: 1.2
+      yaw_gain: 1.0
       position_lag: 0.35
       yaw_lag: 0.25
       collision_horizon: 1.5
@@ -117,10 +117,8 @@ controller_server:
       position_only_xy_goal_tolerance: 1.5
       # 20 degrees: tight enough to face the berth, tolerant of on-water yaw noise.
       yaw_goal_tolerance: 0.35
-      # Mission Manager fills these with projected GPS8/berth1 or
+      # The plugin declares typed empty arrays. Mission Manager sets GPS8/berth1 or
       # GPS11/berth2 map coordinates before it sends a Task 3 route.
-      heading_required_goal_xs: []
-      heading_required_goal_ys: []
       heading_required_goal_tolerance: 1.0
 
 # ─── PLANNER ─────────────────────────────────────────────────────────────────

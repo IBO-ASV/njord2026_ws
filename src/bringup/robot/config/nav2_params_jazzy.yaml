@@ -64,7 +64,10 @@ controller_server:
       short_circuit_trajectory_evaluation: true
       stateful: true
 
-      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "PathDist", "GoalDist"]
+      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "PathDist", "GoalDist", "HeadingRate"]
+      HeadingRate.class: "robot::HeadingRateCritic"
+      HeadingRate.heading_kp: 1.0
+      HeadingRate.scale: 1.0
       BaseObstacle.scale: 0.02
       PathDist.scale: 32.0
       GoalDist.scale: 24.0

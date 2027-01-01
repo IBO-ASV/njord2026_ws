@@ -96,6 +96,8 @@ private:
   double watchdog_timeout_sec_{0.5};
   bool use_velocity_feedback_{true};
   MmgFeedforwardParameters mmg_ff_;
+  bool use_pool_response_{false};
+  VelocityControl::Axes pool_drag_{};
   double feedback_timeout_sec_{0.5};
   bool stop_on_feedback_timeout_{true};
 

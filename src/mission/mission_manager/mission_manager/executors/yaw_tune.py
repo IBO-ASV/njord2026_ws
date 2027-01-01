@@ -22,7 +22,6 @@ class YawTuneExecutor:
         if surge and pool_final_only:
             self.node.targets = ()
         if surge and pool_round_trip_m > 0:
-            self.node.speed_limit = .35
             self.node.targets = (pool_round_trip_m, 0.)
             self.node.final_pool_y = ()
         if heading_kp > 0:

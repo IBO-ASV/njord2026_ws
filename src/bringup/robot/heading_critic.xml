@@ -1,0 +1,3 @@
+<library path="heading_rate_critic">
+  <class type="robot::HeadingRateCritic" base_class_type="dwb_core::TrajectoryCritic"/>
+</library>

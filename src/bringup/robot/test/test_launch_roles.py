@@ -232,11 +232,12 @@ def test_task3_requires_goal_heading_alignment(filename):
     checker = controller["general_goal_checker"]
 
     assert "RotateToGoal" in follow_path["critics"]
+    assert controller["DockingSE2"]["yaw_gain"] == 1.0
     assert checker["plugin"] == "robot::SelectiveHeadingGoalChecker"
     assert checker["yaw_goal_tolerance"] == pytest.approx(0.35)
     assert checker["position_only_xy_goal_tolerance"] == pytest.approx(1.5)
-    assert checker["heading_required_goal_xs"] == []
-    assert checker["heading_required_goal_ys"] == []
+    assert "heading_required_goal_xs" not in checker
+    assert "heading_required_goal_ys" not in checker
     assert checker["heading_required_goal_tolerance"] == pytest.approx(1.0)
 
 
@@ -1100,6 +1101,9 @@ def test_task1_omni_controller_and_smoother_agree_on_lateral_motion():
     planner = config['controller_server']['ros__parameters']['FollowPath']
     smoother = config['velocity_smoother']['ros__parameters']
     assert planner['plugin'] == 'dwb_core::DWBLocalPlanner'
+    assert "HeadingRate" in planner["critics"]
+    assert planner["HeadingRate.class"] == "robot::HeadingRateCritic"
+    assert planner["HeadingRate.heading_kp"] == 1.0
     assert planner['min_vel_y'] == -0.5 and planner['max_vel_y'] == 0.5
     assert planner['max_speed_xy'] == 0.5
     assert smoother['min_velocity'][1] <= planner['min_vel_y']

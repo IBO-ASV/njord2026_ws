@@ -34,3 +34,13 @@ def test_single_gain_trial():
     with patch('mission_manager.executors.yaw_tune.YawTuner') as cls:
         YawTuneExecutor(Mock(), 'trial', Mock(), 2.5)
         assert cls.return_value.gains == (2.5,)
+
+
+def test_pool_round_trip_keeps_completed_trial_speed():
+    from motion_supervisor.surge_trial import SurgeTrial
+    with patch('mission_manager.executors.yaw_tune.SurgeTrial') as cls:
+        cls.return_value.speed_limit = SurgeTrial.speed_limit
+        YawTuneExecutor(Mock(), 'trial', Mock(), heading_kp=1.0, surge=True, pool_round_trip_m=8.)
+        assert cls.return_value.targets == (8., 0.)
+        assert cls.return_value.speed_limit == .2
+        assert cls.return_value.gains == (1.0,)

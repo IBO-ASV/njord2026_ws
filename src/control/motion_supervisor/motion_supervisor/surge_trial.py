@@ -23,6 +23,7 @@ class SurgeTrial(YawTuner):
     targets = (1., 0., 2., 0., 4., 0., 8., 0.)
     final_pool_y = (3., 22., 3.)
     speed_limit = .2
+    gains = (1.0,)  # Preserve heading hold when running a surge trial without a mission override.
     leg_start_y = None
     pool_fix = None
     position_sigma = math.inf
@@ -87,7 +88,7 @@ class SurgeTrial(YawTuner):
             raise ValueError('stale surveyed heading')
         yaw_error = angle_delta(self.pool_y_heading, self.heading())
         cmd = Twist()
-        cmd.angular.z = max(-2., min(2., yaw_error))
+        cmd.angular.z = max(-2., min(2., self.gains[0] * yaw_error))
         if self.origin is None:
             if self.targets:
                 self.check_course(now, self.targets[0])
