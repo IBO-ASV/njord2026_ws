@@ -1,4 +1,4 @@
-"""Read-only Quest overlay. Run with the Ground ROS environment or --demo."""
+"""Quest overlay with optional Mission Control. Run with the Ground ROS environment or --demo."""
 import argparse
 import json
 import hashlib
@@ -39,6 +39,7 @@ class Feed:
     def __init__(self):
         self.layers = {}
         self.images = {}
+        self.execution_count = 0
         self.lock = threading.Lock()
 
     def put(self, name, values):
@@ -128,13 +129,16 @@ def subscribe(feed, survey=None):
         node.get_logger().warning('Mission messages unavailable. Source install/setup.bash.')
     else:
         def mission(m):
+            if m.state != 0:
+                feed.execution_count += 1
             feed.put('mission', dict(task=m.task_id, state=m.state, stage=m.stage,
                      progress=round(100*m.progress) if math.isfinite(m.progress) else None,
                      message=m.message, execution=m.execution_id, profile=m.active_nav2_profile,
                      reasons=list(m.inhibit_reasons)))
         def control(m):
             feed.put('control', dict(mode=m.requested_mode, source=m.effective_source,
-                     auto=m.auto_permitted, stop=m.emergency_stop, reasons=list(m.inhibit_reasons)))
+                     auto=m.auto_permitted, stop=m.emergency_stop,
+                     blocked=bool({1,5,6,7,8,9,11}.intersection(m.inhibit_reason_codes)), reasons=list(m.inhibit_reasons)))
         def health(m):
             feed.put('health', [[s.name,s.state,s.message] for s in m.signals])
         listen(MissionStatus, '/mission/status', mission)
@@ -231,13 +235,32 @@ class Handler(BaseHTTPRequestHandler):
         return secrets.compare_digest(self.headers.get('Authorization','').encode(), self.server.auth)
 
     def do_POST(self):
-        if self.path not in ('/xr-event', '/initial') or not self.authorized():
+        if self.path not in ('/xr-event', '/initial', '/mission') or not self.authorized():
             return self.send_error(403)
         try:
             size = int(self.headers.get('Content-Length', '0'))
             if not 0 < size <= 2048:
                 raise ValueError
             event = json.loads(self.rfile.read(size))
+            if self.path == '/mission':
+                if not self.server.commands:
+                    return self.send_error(403)
+                if not isinstance(event,dict):
+                    return self.send_error(400)
+                try:
+                    reply = self.server.commands.command(event)
+                except ValueError as exc:
+                    reply = dict(error=str(exc))
+                except Exception:
+                    reply = dict(error='通信エラー。実行状態を確認してください')
+                data = json.dumps(reply).encode()
+                self.send_response(200)
+                self.send_header('Content-Type','application/json')
+                self.send_header('Content-Length',str(len(data)))
+                self.send_header('Cache-Control','no-store')
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if self.path == '/initial':
                 if not self.server.reseed:
                     return self.send_error(403)
@@ -287,6 +310,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in FILES:
             data = FILES[self.path].read_bytes()
             if self.path == '/':
+                if self.server.commands:
+                    data = data.replace(b'<title>', b'<meta name="mission-control"><title>')
                 print('[Quest HTTP] page requested', file=sys.stderr)
                 data = data.replace(b'<title>', b'<meta name="xr-events"><title>')
             mime = 'text/html' if self.path == '/' else 'text/javascript'
@@ -341,6 +366,7 @@ def wifi_certificate():
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument('--mission-control', action='store_true')
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--port', type=int, default=8770)
     parser.add_argument('--map', type=Path)
@@ -352,6 +378,8 @@ def main():
     mode.add_argument('--usb', '--adb', action='store_true')
     mode.add_argument('--https', nargs=3, metavar=('HOST','CERT','KEY'))
     args = parser.parse_args()
+    if args.mission_control and (args.demo or os.getenv("ROS_DOMAIN_ID") != "126" or not (args.wifi or args.https or args.usb)):
+        parser.error("Mission Control requires a live Ground session on domain 126")
     if args.initial and (not args.map or args.demo):
         parser.error('--initial requires a live --map')
     survey = None
@@ -373,9 +401,13 @@ def main():
             server.socket = ctx.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
         feed = Feed()
         server.images = feed.images
+        server.commands = None
         if not args.demo:
             import rclpy
             node, listener = subscribe(feed, survey)
+            if args.mission_control:
+                from mission import Mission
+                server.commands = Mission(node,feed)
         server.survey = lambda: survey.preview if survey else []
         server.reseed = None
         if survey:

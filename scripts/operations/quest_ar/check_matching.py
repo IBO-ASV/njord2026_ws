@@ -6,6 +6,7 @@ import tempfile
 import numpy as np
 from matching import Survey, apply, project
 
+assert project({'preparation': True})['preparation']
 rng = np.random.default_rng(126)
 with tempfile.TemporaryDirectory() as directory:
     if len(sys.argv)>1:

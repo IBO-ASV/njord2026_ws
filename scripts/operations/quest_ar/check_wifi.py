@@ -48,6 +48,13 @@ try:
                 raise AssertionError('Missing token accepted')
         req = Request(base+'state', headers={'Authorization':'Bearer '+token})
         assert json.load(urlopen(req, context=ctx))['demo']
+        for headers in ({}, {'Authorization':'Bearer '+token}):
+            try:
+                urlopen(Request(base+'mission',data=b'{"action":"list"}',headers=headers),context=ctx)
+            except HTTPError as exc:
+                assert exc.code == 403
+            else:
+                raise AssertionError('Read-only session accepted mission request')
         event = Request(base+'xr-event',data=b'{"stage":"test","reason":""}')
         try:
             urlopen(event, context=ctx)

@@ -11,10 +11,20 @@ Three.js は Ground PC から配信するため、現地で CDN への接続は�
 
 | 位置 | 表示内容 |
 |---|---|
-| 左上 | Mission Control の閲覧用表示。Foxglove と同じ `/mission/status`、`/control/state`、`/health/state` から進行状況、要求モード、実際の出力源、停止・抑止理由、各信号の状態を表示します。タスク開始や操船操作はできません。 |
+| 左上 | Mission Control。Foxglove と同じ `/mission/status`、`/control/state`、`/health/state` から進行状況、要求モード、実際の出力源、停止・抑止理由、各信号の状態を表示します。通常は閲覧専用です。 |
 | 左下 | NETWORK。Ground と AGX の双方向の疎通、RTT、損失率、各層の判定。単独起動では監視データなしと表示します。 |
 | 右上 | 前方 `/ground_video/image/compressed`、後方 `/ground_video/back_cam_jpeg/compressed` または `/ground_video/back_cam/image_raw` を約5 Hzで更新します。1秒以上新しい画像がなければ未受信と表示します。 |
 | 右下 | NAV / XY。俯瞰図に base_link の X・Y（m）と Yaw（度）を表示します。保存地図への照合または ROS の map 変換が有効な場合は map 基準、変換がない場合は odom 基準と明記します。LAT・LON（有効な GNSS 測位）、HDG（GNSS コンパスの北基準方位）、BAT（電池残量）。入力のない項目は「—」です。 |
+
+### MR からタスクを送信する
+
+実艇に指令を送る場合だけ、Ground 起動時に `scripts/operations/run_agx_pair.sh ground --mission-control` を実行します。保存地図を使う場合は `--pool25` を追加します。デモと再生環境では操作できません。操作用 QR と URL を持つ人は AUTO 開始と停止を要求できるため、操作者以外に共有しないでください。
+
+1. 左手の緑または右手の青のビームを左上の「一覧更新」に向け、トリガーを引きます。◀ と ▶ でタスクを選びます。
+2. 周囲と艇の状態を確認し、「AUTO開始」を選びます。タスク名を確認し、7 秒以内に隣の「AUTO確定」を選ぶと開始と AUTO への切り替えを要求します。「取り消し」で中止できます。Ground は送信直前にも IDLE、非常停止、抑止理由、準備許可を確認します。
+3. 実行中は「停止→手動」で表示中の実行 ID を指定して停止し、MANUAL への復帰を要求します。タスク終了後も AUTO 要求が残る場合は「手動に戻す」を選びます。
+
+MR を終了してもタスクは停止しません。応答が不明な場合は再送せず、Ground 側で実行状態と出力源を確認してください。
 
 ### 追従パネルの距離と MR 操作
 

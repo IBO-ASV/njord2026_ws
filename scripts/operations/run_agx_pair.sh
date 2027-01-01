@@ -5,7 +5,7 @@ role=${1:-}
 case "$role" in
   vessel) launch_file=agx_bringup.launch.py ;;
   ground) launch_file=ground_pc.launch.py ;;
-  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--rmw cyclonedds|fastdds] [--mr|--mr-adb|--mr-https HOST CERT KEY|--quest GROUND_IP|--no-quest] [--pool25|--map FILE [--initial X Y Z YAW]] [launch arguments...]' >&2; exit 64 ;;
+  *) echo 'Usage: run_agx_pair.sh <vessel|ground> [--rmw cyclonedds|fastdds] [--mr|--mr-adb|--mr-https HOST CERT KEY|--quest GROUND_IP|--no-quest] [--mission-control] [--pool25|--map FILE [--initial X Y Z YAW]] [launch arguments...]' >&2; exit 64 ;;
 esac
 shift
 rmw=cyclonedds
@@ -15,10 +15,12 @@ tls_check=(--cacert "$HOME/.config/njord/quest-ar/wifi.pem")
 ar_pid=
 monitor_key=
 map_args=()
+commands=()
 quest_ip=
 if [[ $role == ground ]]; then quest_ip=192.168.1.1; mr=true; fi
 while (($#)); do
   case "$1" in
+    --mission-control) commands=(--mission-control); shift ;;
     --mr) mr=true; shift ;;
     --mr-adb) mr=true; transport=(--adb); tls_check=(); shift ;;
     --mr-https)
@@ -53,6 +55,10 @@ while (($#)); do
   esac
 done
 [[ "$rmw" == cyclonedds || "$rmw" == fastdds ]] || { echo "Unsupported RMW: $rmw" >&2; exit 64; }
+if (( ${#commands[@]} )) && ! $mr; then
+  echo '--mission-control requires Ground MR' >&2
+  exit 64
+fi
 if $mr && [[ $quest_ip != 192.168.1.1 ]]; then
   echo '--mr requires ground on 192.168.1.1 with Quest enabled' >&2
   exit 64
@@ -134,10 +140,11 @@ if $mr; then
   # Keep the monitor on localhost. Only the MR server receives its key.
   ROSNET_KEY="$monitor_key" env --default-signal=INT /usr/bin/python3 -sB \
     "$workspace/scripts/operations/quest_ar/server.py" "${transport[@]}" --port 0 --qr \
-    "${map_args[@]}" --network-port "${port##*:}" > "$access" &
+    "${commands[@]}" "${map_args[@]}" --network-port "${port##*:}" > "$access" &
   ar_pid=$!
   wait_ready "$ar_pid" "${tls_check[@]}"
   echo 'Quest 3S · MR / Network + Odom'
+  if (( ${#commands[@]} )); then echo 'Mission Control enabled: QR grants AUTO start and stop access'; fi
 else
   echo 'ROS 2 network monitor (Quest 3S)'
 fi

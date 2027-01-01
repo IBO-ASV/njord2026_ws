@@ -131,8 +131,8 @@ def test_ground_topics_follow_transport(enabled):
 
 
 @pytest.mark.skipif(not Path('/opt/ros/jazzy/setup.bash').exists(), reason='ROS Jazzy required')
-@pytest.mark.parametrize('rmw', ['fastdds', 'cyclonedds'])
-def test_ground_quest_lifetime(tmp_path, rmw):
+@pytest.mark.parametrize('rmw,operate', [('fastdds',False), ('cyclonedds',False), ('cyclonedds',True)])
+def test_ground_quest_lifetime(tmp_path, rmw, operate):
     scripts = tmp_path / 'scripts/operations'
     scripts.mkdir(parents=True)
     for name in ('run_agx_pair.sh', 'agx_dds.bash'):
@@ -171,6 +171,7 @@ with http.server.HTTPServer(('127.0.0.1', 0), http.server.SimpleHTTPRequestHandl
     (scripts/'quest_ar').mkdir()
     (scripts/'quest_ar/server.py').write_text("""
 import http.server, os, sys
+assert ('--mission-control' in sys.argv) == (os.environ['EXPECT_OPERATE']=='1')
 assert '--wifi' in sys.argv and '--network-port' in sys.argv and os.environ['ROSNET_KEY']
 with http.server.HTTPServer(('127.0.0.1',0), http.server.SimpleHTTPRequestHandler) as server:
     print(f'http://127.0.0.1:{server.server_port}/#mr-private',flush=True)
@@ -179,7 +180,10 @@ with http.server.HTTPServer(('127.0.0.1',0), http.server.SimpleHTTPRequestHandle
     except KeyboardInterrupt:
         pass
 """)
+    env['EXPECT_OPERATE'] = '1' if operate else '0'
     opts = [] if rmw == 'cyclonedds' else ['--quest', '10.42.0.1', '--rmw', rmw]
+    if operate:
+        opts.append('--mission-control')
     result = subprocess.run(['bash', str(scripts / 'run_agx_pair.sh'), 'ground', *opts, 'enable_nav2:=false'],
                             env=env, capture_output=True, text=True, timeout=20, check=True)
     assert ('MR / Network' in result.stdout) == (rmw == 'cyclonedds')
