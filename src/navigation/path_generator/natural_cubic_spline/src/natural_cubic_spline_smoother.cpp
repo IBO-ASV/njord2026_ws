@@ -5,6 +5,25 @@
 
 namespace natural_cubic_spline {
 
+namespace
+{
+double derivative(const SplineSegment & segment, double u)
+{
+  return segment.a1 + u * (2.0 * segment.a2 + 3.0 * segment.a3 * u);
+}
+
+void setTangent(geometry_msgs::msg::Quaternion & q, double dx, double dy)
+{
+  if (std::hypot(dx, dy) < 1e-9) {
+    return;  // No unique heading at a stationary point.
+  }
+  const double half_yaw = 0.5 * std::atan2(dy, dx);
+  q.x = q.y = 0.0;
+  q.z = std::sin(half_yaw);
+  q.w = std::cos(half_yaw);
+}
+}  // namespace
+
 void NaturalCubicSplineSmoother::configure(
   const rclcpp_lifecycle::LifecycleNode::WeakPtr & parent,
   std::string name,
@@ -25,7 +44,10 @@ void NaturalCubicSplineSmoother::configure(
   RCLCPP_INFO(logger_, "Configuring %s as Smoother Plugin", name_.c_str());
   clock_ = parent_ptr->get_clock();
 
-  // Declare and retrieve parameters
+  if (!parent_ptr->has_parameter(name_ + ".use_tangent_yaw")) {
+    parent_ptr->declare_parameter(name_ + ".use_tangent_yaw", false);
+  }
+  parent_ptr->get_parameter(name_ + ".use_tangent_yaw", use_tangent_yaw_);
   if (!parent_ptr->has_parameter(name_ + ".path_point_spacing")) {
     parent_ptr->declare_parameter(name_ + ".path_point_spacing", 0.05);
   }
@@ -62,7 +84,11 @@ bool NaturalCubicSplineSmoother::smooth(
   (void)max_time;  // Unused
 
   if (path.poses.size() < 3) {
-    // Too few points to smooth
+    if (use_tangent_yaw_ && path.poses.size() == 2) {
+      auto & start = path.poses.front().pose;
+      const auto & end = path.poses.back().pose.position;
+      setTangent(start.orientation, end.x - start.position.x, end.y - start.position.y);
+    }
     return true;
   }
 
@@ -167,6 +193,21 @@ bool NaturalCubicSplineSmoother::smooth(
     pose.pose.position.x = x;
     pose.pose.position.y = y;
     pose.pose.position.z = 0.0;
+
+    if (use_tangent_yaw_) {
+      // Preserve the mission goal and carry the previous yaw through stationary points.
+      if (i == num_path_points - 1) {
+        pose.pose.orientation = path.poses.back().pose.orientation;
+      } else {
+        pose.pose.orientation = i == 0 ? path.poses.front().pose.orientation :
+          smoothed_poses.back().pose.orientation;
+        setTangent(
+          pose.pose.orientation, derivative(x_splines[segment_idx], u),
+          derivative(y_splines[segment_idx], u));
+      }
+      smoothed_poses.push_back(pose);
+      continue;
+    }
 
     // Interpolate orientation from the input path based on cumulative distance
     double target_d = alpha * total_distance;

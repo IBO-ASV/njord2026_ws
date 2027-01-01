@@ -77,6 +77,9 @@ install(
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_tangent_yaw test/test_tangent_yaw.cpp)
+  target_link_libraries(test_tangent_yaw natural_cubic_spline)
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)
   set(ament_cmake_cpplint_FOUND TRUE)

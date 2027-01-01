@@ -1,14 +1,32 @@
 """Exercise ROS endpoint registration without starting navigation or hardware."""
 
 import time
+from pathlib import Path
 
 import pytest
 import rclpy
+import yaml
 from mission_manager.mission_manager_node import MissionManager
 from njord_sim.configuration import configurations
 from njord_sim.environment import QOS, Environment
+from njord_sim.scenario import TASKS
 from std_msgs.msg import Bool
 from visualization_msgs.msg import Marker, MarkerArray
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_sim_transit_matches_spline_and_controller_period(task, tmp_path):
+    nav, _, _ = configurations(task, tmp_path)
+    config = yaml.safe_load(Path(nav).read_text())
+    server = config["controller_server"]["ros__parameters"]
+    tracker = server["FollowPath"]
+    assert tracker["plugin"] == "nav2_mppi_controller::MPPIController"
+    assert tracker["model_dt"] * server["controller_frequency"] == pytest.approx(1)
+    assert tracker["CostCritic"]["consider_footprint"]
+    assert tracker["PathAlignCritic"]["use_path_orientations"]
+    spline = config["smoother_server"]["ros__parameters"]["natural_cubic_spline"]
+    assert spline["plugin"] == "natural_cubic_spline::NaturalCubicSplineSmoother"
+    assert spline["use_tangent_yaw"]
 
 
 def spin_for(node, seconds):

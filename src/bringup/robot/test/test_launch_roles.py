@@ -231,7 +231,7 @@ def test_task3_requires_goal_heading_alignment(filename):
     follow_path = controller["FollowPath"]
     checker = controller["general_goal_checker"]
 
-    assert "RotateToGoal" in follow_path["critics"]
+    assert "GoalAngleCritic" in follow_path["critics"]
     assert controller["DockingSE2"]["yaw_gain"] == 1.0
     assert checker["plugin"] == "robot::SelectiveHeadingGoalChecker"
     assert checker["yaw_goal_tolerance"] == pytest.approx(0.35)
@@ -314,7 +314,7 @@ def test_task2_uses_only_follow_path_controller_and_its_readiness_owner():
     ):
         assert forbidden not in task2_nav_source
         assert forbidden not in task2_params
-    assert "use_collision_detection: false" in task2_params
+    assert "nav2_mppi_controller::MPPIController" in task2_params
     assert "nav2_collision_monitor" not in task2_nav_source
     assert "collision_monitor:" not in task2_params
     assert "/task2/safety_points" not in task2_params
@@ -1095,21 +1095,30 @@ def test_autonomy_monitor_follows_supervisor(enabled, monkeypatch):
     assert "ground_station_heartbeat" in nodes
 
 
-def test_task1_omni_controller_and_smoother_agree_on_lateral_motion():
-    path = Path(_THIS_DIR).parent / 'config/nav2_params_jazzy.yaml'
+@pytest.mark.parametrize("suffix", ["", "_task2", "_task3"])
+def test_omni_mppi_transit(suffix):
+    path = Path(_THIS_DIR).parent / f"config/nav2_params{suffix}_jazzy.yaml"
     config = yaml.safe_load(path.read_text())
-    planner = config['controller_server']['ros__parameters']['FollowPath']
-    smoother = config['velocity_smoother']['ros__parameters']
-    assert planner['plugin'] == 'dwb_core::DWBLocalPlanner'
-    assert "HeadingRate" in planner["critics"]
-    assert planner["HeadingRate.class"] == "robot::HeadingRateCritic"
-    assert planner["HeadingRate.heading_kp"] == 1.0
-    assert planner['min_vel_y'] == -0.5 and planner['max_vel_y'] == 0.5
-    assert planner['max_speed_xy'] == 0.5
-    assert smoother['min_velocity'][1] <= planner['min_vel_y']
-    assert smoother['max_velocity'][1] >= planner['max_vel_y']
-    assert smoother['max_accel'][:2] == [1.0, 1.0]
-    assert smoother['max_decel'][:2] == [-2.0, -2.0]
+    server = config["controller_server"]["ros__parameters"]
+    planner = server["FollowPath"]
+    smoother = config["velocity_smoother"]["ros__parameters"]
+    assert planner["plugin"] == "nav2_mppi_controller::MPPIController"
+    assert planner["motion_model"] == "Omni"
+    assert planner["model_dt"] * server["controller_frequency"] == pytest.approx(1)
+    assert planner["PathAlignCritic"]["use_path_orientations"]
+    assert {"TwirlingCritic", "GoalAngleCritic", "CostCritic"} <= set(planner["critics"])
+    assert smoother["min_velocity"][1] <= -planner["vy_max"] < 0
+    assert smoother["max_velocity"][1] >= planner["vy_max"]
+    limit = 1.0288888888888889 if suffix == "_task2" else 0.5
+    assert max(abs(planner["vx_min"]), planner["vx_max"]) ** 2 + planner["vy_max"] ** 2 <= limit ** 2
+    if suffix != "_task2":
+        assert config["smoother_server"]["ros__parameters"]["natural_cubic_spline"]["use_tangent_yaw"]
+    if suffix == "_task3":
+        assert server["DockingSE2"]["plugin"] == "robot::SE2DockingController"
+        assert "DockingSE2" in server["controller_plugins"]
+    if not suffix:
+        assert smoother["max_accel"][:2] == [1.0, 1.0]
+        assert smoother["max_decel"][:2] == [-2.0, -2.0]
 
 
 def test_agx_vessel_preserves_polarity_and_force_limits():

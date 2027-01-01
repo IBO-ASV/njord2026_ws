@@ -50,6 +50,7 @@ private:
   std::string name_;
 
   // Configuration parameters
+  bool use_tangent_yaw_ = false;
   double path_point_spacing_ = 0.05;    // Distance between output path points (meters)
   double control_point_spacing_ = 0.5;  // Distance between control points (meters)
   rclcpp::Clock::SharedPtr clock_;

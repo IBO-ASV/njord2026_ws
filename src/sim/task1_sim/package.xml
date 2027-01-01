@@ -19,6 +19,7 @@
   <depend>perception_interfaces</depend>
   <depend>buoy_obstacle_publisher</depend>
   <depend>nav2_bringup</depend>
+  <exec_depend>nav2_mppi_controller</exec_depend>
   <depend>nav2_common</depend>
   <depend>natural_cubic_spline</depend>
   <depend>waypoint_publisher</depend>

@@ -38,9 +38,18 @@ def configurations(task_id, directory):
         "required_movement_radius": 0.15,
         "movement_time_allowance": 45.0,
     }
+    if task_id == "task2":
+        params = Path(share("robot")) / "config/nav2_params_task2_jazzy.yaml"
+        controller["FollowPath"] = yaml.safe_load(params.read_text())["controller_server"][
+            "ros__parameters"
+        ]["FollowPath"]
+    tracker = controller["FollowPath"]
+    tracker["CostCritic"]["consider_footprint"] = True  # Polygon footprint below.
+    dt = 1.0 / controller["controller_frequency"]
+    tracker["time_steps"] = round(tracker["time_steps"] * tracker["model_dt"] / dt)
+    tracker["model_dt"] = dt
+    controller["odom_topic"] = "/odometry/filtered/local"
     if docking:
-        c = controller["FollowPath"]
-        c.update(vx_samples=11, vy_samples=11, vtheta_samples=9, xy_goal_tolerance=0.15)
         controller["general_goal_checker"]["xy_goal_tolerance"] = 0.15
         controller["general_goal_checker"]["yaw_goal_tolerance"] = math.radians(5)
         strict = [
@@ -59,17 +68,6 @@ def configurations(task_id, directory):
             "yaw_goal_tolerance": 6.28,
             "stateful": True,
         }
-        controller["FollowPath"].update(
-            use_rotate_to_heading=True, rotate_to_heading_angular_vel=0.4
-        )
-        controller["min_y_velocity_threshold"] = 0.001
-        if task_id == "task2":
-            controller["FollowPath"].update(
-                desired_linear_vel=1.0288888889,
-                use_rotate_to_heading=False,
-                lookahead_time=1.5,
-                max_lookahead_dist=8.0,
-            )
     nav["planner_server"]["ros__parameters"]["GridBased"][
         "use_final_approach_orientation"
     ] = False
@@ -186,28 +184,10 @@ def configurations(task_id, directory):
         "visualize": False,
         "enabled": True,
     }
-    nav.setdefault("smoother_server", {}).setdefault("ros__parameters", {}).update(
-        smoother_plugins=["simple_smoother"],
-        simple_smoother={
-            "plugin": "nav2_smoother::SimpleSmoother",
-            "tolerance": 1e-10,
-            "max_its": 1000,
-            "do_refinement": True,
-        },
-    )
-    # The supplied BT expects this smoother id.
-    nav["smoother_server"]["ros__parameters"]["smoother_plugins"] = [
-        "natural_cubic_spline"
-    ]
-    nav["smoother_server"]["ros__parameters"]["natural_cubic_spline"] = nav[
-        "smoother_server"
-    ]["ros__parameters"].pop("simple_smoother")
     if docking:
-        nav["smoother_server"]["ros__parameters"]["natural_cubic_spline"] = {
-            "plugin": "natural_cubic_spline::NaturalCubicSplineSmoother",
-            "path_point_spacing": 0.1,
-            "control_point_spacing": 0.5,
-        }
+        nav["smoother_server"]["ros__parameters"]["natural_cubic_spline"][
+            "path_point_spacing"
+        ] = 0.1
     navfile = directory / "nav2.yaml"
     navfile.write_text(yaml.safe_dump(nav))
     policy = yaml.safe_load(
