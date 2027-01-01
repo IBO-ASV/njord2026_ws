@@ -8,7 +8,7 @@ if [[ ${1:-} == --ar ]]; then
         source /opt/ros/jazzy/setup.bash
         source "$ops/agx_dds.bash" ground
     fi
-    exec /usr/bin/python3 -B "$ops/quest_ar/server.py" "$@"
+    exec /usr/bin/python3 -sB "$ops/quest_ar/server.py" "$@"
 fi
 if [[ ${1:-} == --desktop ]]; then
     exec "$HOME/.local/share/njord-quest/bin/python" -Es "$ops/quest_desktop.py"

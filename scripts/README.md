@@ -110,6 +110,9 @@ git submodule update --init tools/ros2_shell_monitor
 scripts/operations/run_agx_pair.sh ground
 ```
 
+没入型のネットワーク監視と俯瞰図は `scripts/operations/run_agx_pair.sh ground --mr` で起動します。
+[無線 ADB・信頼済み HTTPS・保存地図の照合手順](operations/quest_ar/README.md)を参照してください。
+
 既定の待ち受けアドレスは`192.168.1.1`です。変更する場合はlaunch引数の前に
 `--quest <GroundのLAN IPv4>`を指定してください。
 Groundにはcurlと、`/usr/bin/python3 -I`で利用できるOpenCVのQRコード生成機能が必要です。

@@ -1,6 +1,7 @@
 """Read-only Quest overlay. Run with the Ground ROS environment or --demo."""
 import argparse
 import json
+from http.client import HTTPConnection, HTTPException
 import math
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,7 +17,7 @@ import time
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / 'node_modules/three/build'
-FILES = {'/': ROOT / 'index.html', '/scene.js': ROOT / 'scene.js',
+FILES = {'/hud.js': ROOT / 'hud.js', '/': ROOT / 'index.html', '/scene.js': ROOT / 'scene.js',
          '/three.module.min.js': BUILD / 'three.module.min.js',
          '/three.core.min.js': BUILD / 'three.core.min.js'}
 
@@ -45,7 +46,7 @@ class Feed:
         return {k: v for k, (stamp, v) in self.layers.copy().items() if now-stamp < 3}
 
 
-def subscribe(feed):
+def subscribe(feed, survey=None):
     import numpy as np
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
@@ -81,7 +82,10 @@ def subscribe(feed):
             if msg.header.frame_id != 'odom':
                 pose = tf.lookup_transform('odom', msg.header.frame_id, Time.from_msg(msg.header.stamp))
                 points = transform(points, pose.transform)
-            feed.put(name, points[np.isfinite(points).all(axis=1)].round(3).tolist())
+            points = points[np.isfinite(points).all(axis=1)]
+            if survey and name == 'cloud':
+                feed.put('match', survey.match(points))
+            feed.put(name, points.round(3).tolist())
         except (TransformException, ValueError, AssertionError, KeyError) as exc:
             node.get_logger().warning(str(exc), throttle_duration_sec=5)
 
@@ -105,15 +109,32 @@ def subscribe(feed):
     return node, listener
 
 
+def monitor_links(port, key):
+    conn = HTTPConnection('127.0.0.1', port, timeout=.7)
+    try:
+        conn.request('GET', '/state', headers={'X-Key': key})
+        response = conn.getresponse()
+        if response.status != 200:
+            return []
+        return [dict(src=a, dst=b, status=status, layers=layers, quality=quality)
+                for a, b, status, layers, _, _, quality in json.load(response)['links']
+                if {a, b} == {'ground', 'agx'}]
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
+        return []
+    finally:
+        conn.close()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
     def do_GET(self):
-        if self.path == '/state':
+        if self.path in ('/state', '/network', '/map'):
             if not secrets.compare_digest(self.headers.get('Authorization','').encode(), self.server.auth):
                 return self.send_error(403)
-            data = json.dumps(self.server.snapshot(), separators=(',', ':'), allow_nan=False).encode()
+            snapshot = {'/state': self.server.snapshot, '/network': self.server.network, '/map': self.server.survey}[self.path]
+            data = json.dumps(snapshot(), separators=(',', ':'), allow_nan=False).encode()
             mime = 'application/json'
         elif self.path in FILES:
             data = FILES[self.path].read_bytes()
@@ -171,11 +192,24 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--port', type=int, default=8770)
+    parser.add_argument('--map', type=Path)
+    parser.add_argument('--initial', type=float, nargs=4, metavar=('X','Y','Z','YAW_DEG'))
+    parser.add_argument('--network-port', type=int)
+    parser.add_argument('--qr', action='store_true', help='render QR even in a private output file')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--wifi', action='store_true', help='LAN HTTPS on 192.168.1.1 with local certificate')
-    mode.add_argument('--usb', action='store_true')
+    mode.add_argument('--usb', '--adb', action='store_true')
     mode.add_argument('--https', nargs=3, metavar=('HOST','CERT','KEY'))
     args = parser.parse_args()
+    if args.initial and (not args.map or args.demo):
+        parser.error('--initial requires a live --map')
+    survey = None
+    if args.map:
+        from matching import Survey, project
+        survey = Survey(args.map, args.initial)
+    network_key = os.environ.pop('ROSNET_KEY', '')
+    if args.network_port is not None and (not network_key or not 1 <= args.network_port <= 65535):
+        parser.error('network monitor requires a valid port and ROSNET_KEY')
     if not all(f.is_file() for f in FILES.values()):
         parser.error(f'Run npm ci --ignore-scripts in {ROOT}')
     if args.wifi:
@@ -189,8 +223,13 @@ def main():
         feed = Feed()
         if not args.demo:
             import rclpy
-            node, listener = subscribe(feed)
-        server.snapshot = demo if args.demo else feed.snapshot
+            node, listener = subscribe(feed, survey)
+        server.survey = lambda: survey.preview if survey else []
+        if survey:
+            server.snapshot = lambda: dict(project(feed.snapshot()), preview=not args.initial)
+        else:
+            server.snapshot = demo if args.demo else feed.snapshot
+        server.network = lambda: monitor_links(args.network_port, network_key) if args.network_port else []
         token = secrets.token_urlsafe(24)
         server.auth = ('Bearer '+token).encode()
         port = server.server_port
@@ -199,7 +238,7 @@ def main():
             raise SystemExit('Check Quest USB debugging authorization and port availability.')
         try:
             print(url, flush=True)
-            if sys.stdout.isatty() and (args.usb or args.https):
+            if (args.qr or sys.stdout.isatty()) and (args.usb or args.https):
                 subprocess.run(['/usr/bin/python3','-I','-c',
                     'import sys;sys.path.insert(0,sys.argv[1]);from quest_qr import show;show(sys.stdin.read())',
                     str(ROOT.parent)], input=url, text=True)

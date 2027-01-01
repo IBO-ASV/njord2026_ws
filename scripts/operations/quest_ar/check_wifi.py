@@ -34,12 +34,13 @@ try:
         pem = Path.home() / '.config/njord/quest-ar/wifi.pem'
         assert not pem.stat().st_mode & 0o077
         ctx = ssl.create_default_context(cafile=str(pem))
-        try:
-            urlopen(base+'state', context=ctx)
-        except HTTPError as exc:
-            assert exc.code == 403
-        else:
-            raise AssertionError('Missing token accepted')
+        for endpoint in ('state','network','map'):
+            try:
+                urlopen(base+endpoint, context=ctx)
+            except HTTPError as exc:
+                assert exc.code == 403
+            else:
+                raise AssertionError('Missing token accepted')
         req = Request(base+'state', headers={'Authorization':'Bearer '+token})
         assert json.load(urlopen(req, context=ctx))['demo']
         print('PASS QR, TLS, authentication, demo')

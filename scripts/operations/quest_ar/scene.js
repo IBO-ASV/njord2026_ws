@@ -1,3 +1,4 @@
+import {createHud} from './hud.js'
 import * as T from './three.module.min.js'
 
 const $ = id => document.getElementById(id)
@@ -9,6 +10,8 @@ renderer.xr.enabled = true
 renderer.xr.setReferenceSpaceType('local')
 document.body.append(renderer.domElement)
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(48, 1, .03, 500)
+scene.add(camera)
+const hud = createHud(camera,key)
 const anchor = new T.Group(), world = new T.Group()
 scene.add(anchor)
 anchor.add(world)
@@ -25,6 +28,9 @@ const layers = {
   plan:new T.Line(new T.BufferGeometry(),material(T.LineBasicMaterial,0x7bffb8)),
   trail:new T.Line(new T.BufferGeometry(),material(T.LineBasicMaterial,0xffb15c))
 }
+const survey=new T.Points(new T.BufferGeometry(),material(T.PointsMaterial,0xb69eff,{size:3,sizeAttenuation:false}))
+world.add(survey)
+let mapPoints
 const boat = new T.Mesh(new T.ConeGeometry(.45,1.65,4).rotateX(-Math.PI/2),
                         material(T.MeshBasicMaterial,0xfff5cf))
 const grid = new T.GridHelper(30,30,0x5aa3b7,0x5aa3b7)
@@ -46,6 +52,7 @@ world.add(badge)
 const center = new T.Vector3()
 let data = {}, last = 0, place = false
 function draw(d) {
+  hud.draw(d,mapPoints)
   data = d
   if (d.boat) {
     boat.position.copy(xyz(d.boat))
@@ -57,10 +64,13 @@ function draw(d) {
     obj.geometry.dispose()
     obj.geometry = new T.BufferGeometry().setFromPoints(d[name].map(xyz))
   }
+  if (!d.boat && mapPoints) center.set(0,0,0)
   if (!d.boat) {
     const layer = ['trail','plan','cloud'].find(k=>d[k]?.length)
-    if (layer) layers[layer].geometry.computeBoundingBox()
-    if (layer) layers[layer].geometry.boundingBox.getCenter(center)
+    if (layer) {
+      layers[layer].geometry.computeBoundingBox()
+      layers[layer].geometry.boundingBox.getCenter(center)
+    }
   }
   badge.visible=!!d.demo
   badge.position.copy(center)
@@ -70,6 +80,7 @@ function draw(d) {
   visibility()
 }
 function visibility() {
+  survey.visible=!!mapPoints && $("survey").checked
   boat.visible = !!data.boat
   for (const [name,obj] of Object.entries(layers)) obj.visible = $(name).checked && !!data[name]?.length
   for (const m of materials) m.opacity = Number($('opacity').value)/100
@@ -81,9 +92,18 @@ async function poll() {
     const res = await fetch('/state',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(1500)})
     if (!res.ok) throw Error(res.status===403?'QRコードを読み直してください':'受信停止')
     const d = await res.json()
+    if(d.survey && !mapPoints) {
+      const response=await fetch('/map',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(5000)})
+      if(!response.ok) throw Error('地図の取得に失敗')
+      mapPoints=await response.json()
+      survey.geometry.setFromPoints(mapPoints.map(xyz))
+      survey.geometry.computeBoundingBox()
+      $('frame').textContent='MAP'
+      $('mapControl').hidden=false
+    }
     draw(d)
     last = performance.now()
-    $('state').textContent = (d.demo?'DEMO  ·  ':'')+(d.boat?'船体位置あり':'船体位置なし')+'  /  '+(d.cloud?.length||0)+' 点'
+    $('state').textContent = (mapPoints?'地図 '+mapPoints.length+' 点  /  ':'')+(d.demo?'DEMO  ·  ':'')+(d.boat?'船体位置あり':'船体位置なし')+'  /  '+(d.cloud?.length||0)+' 点'
   } catch (e) {
     $('state').textContent=e.message
   } finally { setTimeout(poll,200) }
@@ -152,5 +172,6 @@ renderer.setAnimationLoop((_,frame)=>{
     if (pose) align(pose)
   }
   anchor.visible=!place && last>0 && performance.now()-last<3000 && (!frame || !!frame.getViewerPose(renderer.xr.getReferenceSpace()))
+  hud.layout(!!frame)
   renderer.render(scene,camera)
 })

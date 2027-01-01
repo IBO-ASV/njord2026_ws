@@ -13,14 +13,17 @@ button{background:#7dfad9;color:#072427;font-weight:700;cursor:pointer}button:di
 label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:#b1c7d8;width:100%}
 [hidden]{display:none}#align{display:flex;gap:8px;flex-wrap:wrap}#align[hidden]{display:none}
 </style>
-<header><b>NJORD / AR</b><span>odom</span><span id="state">接続中…</span></header>
+<header><b>NJORD / AR</b><span id="frame">odom</span><span id="state">接続中…</span></header>
 <footer>
+<label><input type="checkbox" id="hud" checked>追従パネル</label>
+<select id="range" aria-label="俯瞰図の半径"><option value="15">15 m</option><option value="30" selected>30 m</option><option value="100">100 m</option></select>
+<label style="color:#c3afff" id="mapControl" hidden><input type="checkbox" id="survey" checked>地図</label>
 <label style="color:#64defe"><input type="checkbox" id="cloud" checked>点群</label>
 <label style="color:#7bffb8"><input type="checkbox" id="plan" checked>予定航路</label>
 <label style="color:#ffb15c"><input type="checkbox" id="trail" checked>航跡</label>
 <label>不透明度<input id="opacity" type="range" min="10" max="95" value="45"></label>
 <select aria-label="表示方式" id="mode"><option value="real">360° MR・実寸 1:1</option><option value="mini">ミニマップ 1:30</option></select>
-<div id="align">視点の位置と正面方向（odom）
+<div id="align">視点の位置と正面方向（表示座標系）
 <label>X m<input id="x" type="number" step="any" value="0"></label>
 <label>Y m<input id="y" type="number" step="any" value="0"></label>
 <label>Z m<input id="z" type="number" step="any" value="1.6"></label>
