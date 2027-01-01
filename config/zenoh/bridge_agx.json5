@@ -22,7 +22,7 @@
           "/tf",
           "/tf_static",
           "/livox/imu",
-          "/mission/status", "/mission/holonomic_pp",
+          "/mission/status", "/mission/transit_config",
           "/task/plan",
           "/docking/berth1_nominal",
           "/docking/berth2_nominal",
@@ -73,6 +73,7 @@
         "service_servers": [
           "/mission/list_tasks",
           "/mission/set_holonomic_pp",
+          "/mission/set_transit_parameter",
           "/mission/get_status",
           "/mission/start_task",
           "/mission/stop_task",

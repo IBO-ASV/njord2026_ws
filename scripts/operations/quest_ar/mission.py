@@ -1,28 +1,44 @@
 """Opt-in bridge for the fixed set of Mission Control services."""
 import json
+import math
+import re
 import secrets
+import subprocess
+import sys
 import threading
+from pathlib import Path
 import time
 
 from control_interfaces.srv import SetControlMode
-from mission_interfaces.srv import ListTasks, StartTask, StopTask
-from std_msgs.msg import Bool, String
+from mission_interfaces.msg import TransitConfig
+from mission_interfaces.srv import ListTasks, SetTransitParameter, StartTask, StopTask
+from std_msgs.msg import String
 from std_srvs.srv import SetBool
+
+
+FIELDS = ('reference_speed', 'position_gain', 'yaw_gain', 'lookahead')
 
 
 class Mission:
     def __init__(self, node, feed):
         self.feed = feed
         self.lock = threading.Lock()
+        self.keyboard = threading.Lock()
+        self.dialog = None
         self.confirm = None
         self.pending = None
         self.clients = {kind: node.create_client(kind, topic) for kind, topic in (
             (SetBool, '/mission/set_holonomic_pp'),
+            (SetTransitParameter, '/mission/set_transit_parameter'),
             (ListTasks, '/mission/list_tasks'), (StartTask, '/mission/start_task'),
             (StopTask, '/mission/stop_task'), (SetControlMode, '/control/set_mode'))}
-        node.create_subscription(Bool, '/mission/holonomic_pp',
-                                 lambda msg: feed.put('tracker', 'pp' if msg.data else 'se2'), 1)
+        node.create_subscription(TransitConfig, '/mission/transit_config', self.transit, 1)
         node.create_subscription(String, '/control/requirements', self.requirements, 1)
+
+    def transit(self, msg):
+        self.feed.put('tracker', dict(mode='pp' if msg.holonomic_pp else 'se2',
+                                      revision=msg.revision,
+                                      values={name: getattr(msg, name) for name in FIELDS}))
 
     def requirements(self, msg):
         try:
@@ -53,7 +69,49 @@ class Mission:
         if control['stop'] or control['blocked'] or not state['preparation']:
             raise ValueError('安全条件を満たしていません')
 
+    def ground_input(self, request):
+        # Waiting for a number must never block a stop request.
+        token = request.get('inputId')
+        if not isinstance(token, str) or not re.fullmatch('[0-9a-f-]{36}', token):
+            raise ValueError('入力画面を開き直してください')
+        with self.keyboard:
+            if request['action'] == 'dismiss':
+                if self.dialog and self.dialog[0] == token:
+                    self.dialog[1].terminate()
+                return {}
+            state = self.feed.snapshot()
+            config, name = state.get('tracker'), request.get('name')
+            if (state.get('mission', {}).get('state') != 0 or not config or name not in FIELDS
+                    or request.get('revision') != config['revision']
+                    or (name == 'position_gain' and config['mode'] == 'pp')):
+                raise ValueError('設定を選び直してください')
+            if self.dialog:
+                self.dialog[1].terminate()
+            process = subprocess.Popen(
+                [sys.executable, '-I', str(Path(__file__).with_name('numeric_input.py')),
+                 name, str(config['values'][name])], stdout=subprocess.PIPE, text=True)
+            self.dialog = token, process
+        try:
+            with process:
+                for line in process.stdout:
+                    text = line.strip()
+                    if not re.fullmatch(r'=?[0-9]{0,3}(?:[.][0-9]{0,5})?', text):
+                        process.terminate()
+                        raise ValueError('数値を確認してください')
+                    if text.startswith('='):
+                        return dict(value=text[1:])
+                    self.feed.put('transitInput', dict(id=token, value=text))
+            if process.returncode and process.returncode > 0:
+                raise ValueError('Ground PC の入力画面を開けません')
+            raise ValueError('入力を取り消しました')
+        finally:
+            with self.keyboard:
+                if self.dialog and self.dialog[1] is process:
+                    self.dialog = None
+
     def command(self, request):
+        if request.get('action') in ('keyboard', 'dismiss'):
+            return self.ground_input(request)
         if not self.lock.acquire(False):
             raise ValueError('送信処理中')
         try:
@@ -65,11 +123,21 @@ class Mission:
         action = request['action']
         task = request.get('task')
         mission = self.feed.snapshot().get('mission', {})
-        if action in ('se2', 'pp'):
+        if action in ('se2', 'pp', 'tune'):
             if mission.get('state') != 0 or self.pending == self.feed.execution_count:
                 raise ValueError('IDLEで切り替えてください')
             self.confirm = None
-            result = self.call(SetBool, data=action == 'pp')
+            if action == 'tune':
+                config = self.feed.snapshot().get('tracker')
+                name, value = request.get('name'), request.get('value')
+                if not config or config['revision'] != request.get('revision'):
+                    raise ValueError('設定を再受信してから選び直してください')
+                if name not in FIELDS or type(value) not in (int, float) or not math.isfinite(value):
+                    raise ValueError('入力値を確認してください')
+                result = self.call(SetTransitParameter, revision=config['revision'],
+                                   name=name, value=float(value))
+            else:
+                result = self.call(SetBool, data=action == 'pp')
             return dict(accepted=result.success, message=result.message)
         if action == 'list':
             return dict(tasks=[dict(id=t.task_id, name=t.display_name,

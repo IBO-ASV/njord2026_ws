@@ -1,6 +1,5 @@
 #include <algorithm>
-#include <atomic>
-#include "std_msgs/msg/bool.hpp"
+#include "mission_interfaces/msg/transit_config.hpp"
 #include <cmath>
 #include <memory>
 #include <limits>
@@ -49,9 +48,20 @@ public:
       lookahead_ = param("lookahead", 1.0);
       sway_limit_ = param("max_sway", 0.21);
       forward_limit_ = param("max_surge", 0.45);
-      selection_ = node_->create_subscription<std_msgs::msg::Bool>(
-        "/mission/holonomic_pp", rclcpp::QoS(1).transient_local(),
-        [this](std_msgs::msg::Bool::ConstSharedPtr msg) {pp_.store(msg->data);});
+      pending_.reference_speed = reference_speed_;
+      pending_.position_gain = limits_.position_gain;
+      pending_.yaw_gain = limits_.yaw_gain;
+      pending_.lookahead = lookahead_;
+      selection_ = node_->create_subscription<TransitConfig>(
+        "/mission/transit_config", rclcpp::QoS(1).transient_local(),
+        [this](TransitConfig::ConstSharedPtr msg) {
+          if (!(msg->reference_speed >= 0.05 && msg->reference_speed <= 0.45 &&
+            msg->position_gain >= 0.1 && msg->position_gain <= 2.0 &&
+            msg->yaw_gain >= 0.1 && msg->yaw_gain <= 2.0 &&
+            msg->lookahead >= 0.25 && msg->lookahead <= 3.0)) {return;}
+          std::lock_guard<std::mutex> lock(config_mutex_);
+          pending_ = *msg;
+        });
     } else {
       position_lag_ = param("position_lag", 0.35);
       yaw_lag_ = param("yaw_lag", 0.25);
@@ -78,7 +88,12 @@ public:
     }
     // Nav2 may replace the path repeatedly during a single FollowPath action.
     if (transit_ && !tracking_) {
-      selected_pp_ = pp_.load();
+      std::lock_guard<std::mutex> lock(config_mutex_);
+      selected_pp_ = pending_.holonomic_pp;
+      reference_speed_ = pending_.reference_speed;
+      limits_.position_gain = pending_.position_gain;
+      limits_.yaw_gain = pending_.yaw_gain;
+      lookahead_ = pending_.lookahead;
       tracking_ = true;
     }
     path_ = path.poses;
@@ -272,8 +287,10 @@ private:
   std::string frame_;
   const bool transit_;
   bool selected_pp_{false}, tracking_{false};
-  std::atomic<bool> pp_{false};
-  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr selection_;
+  using TransitConfig = mission_interfaces::msg::TransitConfig;
+  std::mutex config_mutex_;
+  TransitConfig pending_;
+  rclcpp::Subscription<TransitConfig>::SharedPtr selection_;
   double lookahead_{1.0}, sway_limit_{}, forward_limit_{};
   TrackingLimits limits_;
   Command previous_;

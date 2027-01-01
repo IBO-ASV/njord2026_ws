@@ -1,5 +1,9 @@
 """Persistent Mission Manager; it never submits a task at startup."""
 
+from pathlib import Path
+
+import yaml
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
@@ -7,6 +11,10 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    # Transit tuning is shared across profiles and survives Nav2 profile changes.
+    path = Path(get_package_share_directory("robot")) / "config/nav2_params_jazzy.yaml"
+    tracker = yaml.safe_load(path.read_text())["controller_server"]["ros__parameters"]["FollowPath"]
+    tuning = {k: tracker[k] for k in ("reference_speed", "position_gain", "yaw_gain", "lookahead")}
     return LaunchDescription([
         DeclareLaunchArgument("active_nav2_profile", default_value=""),
         DeclareLaunchArgument("runtime_mode", default_value="nav2", choices=["nav2", "task2_sim"]),
@@ -49,6 +57,7 @@ def generate_launch_description():
             name="mission_manager",
             output="screen",
             parameters=[{
+                "transit": tuning,
                 "active_nav2_profile": LaunchConfiguration("active_nav2_profile"),
                 "force_runtime_reconfigure": LaunchConfiguration("force_runtime_reconfigure"),
                 "skip_coordinate_projection": LaunchConfiguration("skip_coordinate_projection"),

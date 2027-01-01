@@ -25,7 +25,7 @@
           "/runtime_parameter_updates",
         ],
         subscribers: [
-          "/odom", "/tf", "/tf_static", "/mission/status", "/mission/holonomic_pp", "/task/plan",
+          "/odom", "/tf", "/tf_static", "/mission/status", "/mission/transit_config", "/task/plan",
           "/odometry/filtered/global", "/odometry/filtered/local", "/livox/imu",
           "/task1/safety_points", "/task1/safety_points_visual", "/task2/safety_points",
           "/docking/berth1_nominal", "/docking/berth2_nominal",
@@ -60,6 +60,7 @@
         service_clients: [
           "/mission/list_tasks",
           "/mission/set_holonomic_pp",
+          "/mission/set_transit_parameter",
           "/mission/get_status",
           "/mission/start_task",
           "/mission/stop_task",

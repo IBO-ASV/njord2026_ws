@@ -40,7 +40,7 @@
       allow: {
         publishers: [
           "/odom", "/odometry/filtered/global", "/odometry/filtered/local", "/tf", "/tf_static", "/livox/imu",
-          "/mission/status", "/mission/holonomic_pp", "/task/plan",
+          "/mission/status", "/mission/transit_config", "/task/plan",
           "/docking/berth1_nominal", "/docking/berth2_nominal",
           "/task1/safety_points",
           "/planned_path_pruned", "/mppi/crm_costmap",
@@ -93,6 +93,7 @@
         service_servers: [
           "/mission/list_tasks",
           "/mission/set_holonomic_pp",
+          "/mission/set_transit_parameter",
           "/mission/get_status",
           "/mission/start_task",
           "/mission/stop_task",

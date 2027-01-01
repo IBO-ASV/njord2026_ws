@@ -32,10 +32,10 @@ from waypoint_transformer import transform_waypoints
 from mission_interfaces.action import RunTask
 from runtime_interfaces.action import ConfigureSystem
 from control_interfaces.msg import ControlState
-from mission_interfaces.msg import MissionStatus, TaskInfo
+from mission_interfaces.msg import MissionStatus, TaskInfo, TransitConfig
 from runtime_interfaces.msg import Nav2RuntimeStatus
 from control_interfaces.srv import SetControlMode
-from mission_interfaces.srv import GetMissionStatus, ListTasks, StartTask, StopTask
+from mission_interfaces.srv import GetMissionStatus, ListTasks, SetTransitParameter, StartTask, StopTask
 
 from .docking_reference import docking_reference
 from .executors import (
@@ -56,6 +56,13 @@ from .task_registry import (
 )
 from .waypoint_config import GeodeticPoint, Route, Waypoint, WaypointConfigLoader
 
+
+_TRANSIT_LIMITS = {
+    "reference_speed": (0.05, 0.45),
+    "position_gain": (0.1, 2.0),
+    "yaw_gain": (0.1, 2.0),
+    "lookahead": (0.25, 3.0),
+}
 
 _STATUS_QOS = QoSProfile(
     depth=1,
@@ -285,8 +292,14 @@ class MissionManager(Node):
         shares = {"waypoint_publisher": self._waypoint_share_path()}
         self._registry = TaskRegistry.from_file(registry_path, package_shares=shares)
 
-        self._holonomic_pp = False
-        self._tracker_pub = self.create_publisher(Bool, "/mission/holonomic_pp", _STATUS_QOS)
+        self._transit = TransitConfig()
+        for key, (low, high) in _TRANSIT_LIMITS.items():
+            value = self.declare_parameter("transit." + key, getattr(self._transit, key)).value
+            if not low <= value <= high:
+                raise ValueError(f"Invalid transit parameter {key}")
+            setattr(self._transit, key, value)
+        self._tracker_pub = self.create_publisher(TransitConfig, "/mission/transit_config", _STATUS_QOS)
+        self.create_service(SetTransitParameter, "/mission/set_transit_parameter", self._on_tuning)
         self.create_service(SetBool, "/mission/set_holonomic_pp", self._on_tracker)
         self._status_pub = self.create_publisher(MissionStatus, "/mission/status", _STATUS_QOS)
         self._last_result_pub = self.create_publisher(MissionStatus, "/mission/last_result", _STATUS_QOS)
@@ -450,10 +463,30 @@ class MissionManager(Node):
                 response.success = False
                 response.message = "Switching requires IDLE"
                 return response
-            self._holonomic_pp = request.data
-            self._tracker_pub.publish(Bool(data=self._holonomic_pp))
+            self._transit.holonomic_pp = request.data
+            self._transit.revision += 1
+            self._tracker_pub.publish(self._transit)
             response.success = True
-            response.message = "Holonomic PP" if self._holonomic_pp else "SE2 FF+P"
+            response.message = "Holonomic PP" if request.data else "SE2 FF+P"
+            return response
+
+    def _on_tuning(self, request, response):
+        with self._lock:
+            bounds = _TRANSIT_LIMITS.get(request.name)
+            if self._machine.snapshot.state != MissionState.IDLE:
+                response.message = "IDLE required"
+            elif request.revision != self._transit.revision:
+                response.message = "Configuration changed"
+            elif not bounds or not bounds[0] <= request.value <= bounds[1]:
+                response.message = "Invalid parameter or value"
+            elif request.name == "position_gain" and self._transit.holonomic_pp:
+                response.message = "SE2 only"
+            else:
+                setattr(self._transit, request.name, request.value)
+                self._transit.revision += 1
+                self._tracker_pub.publish(self._transit)
+                response.success = True
+                response.message = f"{request.name} = {request.value:g}"
             return response
 
     def _on_start(self, request, response):
@@ -1310,7 +1343,7 @@ class MissionManager(Node):
             self._last_transition = self.get_clock().now().to_msg()
             self._last_snapshot = self._machine.snapshot
         self._status_pub.publish(self._status_message())
-        self._tracker_pub.publish(Bool(data=self._holonomic_pp))
+        self._tracker_pub.publish(self._transit)
 
     def _publish_task_readiness(
         self, task_ready: bool, requirements_ready: bool, control_policy: str

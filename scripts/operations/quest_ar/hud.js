@@ -125,14 +125,30 @@ function plot(panel,d,range,stale,points,reset,moved) {
 
 function missionActions(key,refresh) {
   let tasks=[], index=0, ticket=null, busy=false, feedback='一覧を更新してください'
-  let buttons=[], generation=0
+  let buttons=[], generation=0, dropdown=false, details=false, edit=null
+  let fields=[], config=null
+  const labels={se2:'SE2 FF+P',pp:'Holonomic PP'}
+  const captions={reference_speed:'巡航速度',position_gain:'位置ゲイン',yaw_gain:'方位ゲイン',lookahead:'先読み距離'}
+  const bounds={reference_speed:[0.05,0.45,'m/s'],position_gain:[0.1,2,'1/s'],
+    yaw_gain:[0.1,2,'1/s'],lookahead:[0.25,3,'m']}
+  function dismiss(){
+    if(edit?.typing) fetch('/mission',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+      body:JSON.stringify({action:'dismiss',inputId:edit.inputId})}).catch(()=>{})
+    edit=null
+  }
+  function close(){
+    dropdown=details=false
+    dismiss()
+    fields=[]
+  }
   function reset() {
     generation++
     if(ticket) feedback=''
     ticket=null
   }
-  async function send(action,execution) {
+  async function send(action,execution,params={}) {
     if(busy) return
+    dropdown=false
     if(action==='prev'||action==='next') {
       index=(index+(action==='next'?1:-1)+tasks.length)%tasks.length
       reset()
@@ -149,7 +165,7 @@ function missionActions(key,refresh) {
     refresh()
     try {
       const res=await fetch('/mission',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-        body:JSON.stringify({action,task,token,execution}),signal:AbortSignal.timeout(4500)})
+        body:JSON.stringify({action,task,token,execution,...params}),signal:AbortSignal.timeout(4500)})
       if(!res.ok) throw Error()
       const reply=await res.json()
       if(reply.error) feedback=reply.error
@@ -161,7 +177,10 @@ function missionActions(key,refresh) {
         if(current!==generation) {feedback='確認を中止しました';return}
         ticket={token:reply.token,until:performance.now()+7000}
         feedback='AUTO開始を確認してください'
-      } else feedback=(reply.accepted?'受付済み　':'拒否　')+reply.message
+      } else {
+        if(action==='tune' && reply.accepted) edit=null
+        feedback=(reply.accepted?'受付済み　':'拒否　')+reply.message
+      }
     } catch {feedback='応答不明。実行状態を確認してください'}
     finally {busy=false;refresh()}
   }
@@ -180,10 +199,22 @@ function missionActions(key,refresh) {
       text(label,x+12,y+42,29,enabled&&!busy?color:muted,true,w-22)
       if(enabled&&!busy) buttons.push({x,y,w,action,execution:m?.execution})
     }
-    const selectable=m?.state===0 && !ticket && ['se2','pp'].includes(d.tracker)
-    text(d.tracker?'通常航行':'受信待ち',20,273,26,muted,true,134)
-    button(155,233,268,(d.tracker==='se2'?'● ':'')+'X  SE2 FF+P','se2',selectable,blue)
-    button(435,233,265,(d.tracker==='pp'?'● ':'')+'Y  横移動PP','pp',selectable,blue)
+    config=d.tracker
+    const selectable=m?.state===0 && !ticket && !!labels[config?.mode]
+    if(!selectable) close()
+    if(edit && edit.revision!==config?.revision){
+      dismiss()
+      feedback='最新の設定を受信しました'
+    }
+    if(edit?.typing && d.transitInput?.id===edit.inputId) edit.value=d.transitInput.value
+    text('通常航行',20,273,26,muted,true,134)
+    button(155,233,384,(labels[config?.mode]||'受信待ち')+(dropdown?'   ▴':'   ▾'),'toggle',selectable,blue)
+    button(550,233,150,'詳細','details',selectable)
+    if(dropdown) {
+      button(155,301,384,'SE2 FF+P','se2',selectable)
+      button(155,369,384,'Holonomic PP','pp',selectable)
+      return
+    }
     button(18,305,75,'◀','prev',tasks.length>1&&!ticket)
     button(475,305,75,'▶','next',tasks.length>1&&!ticket)
     button(565,305,135,'一覧更新','list',!ticket)
@@ -198,11 +229,83 @@ function missionActions(key,refresh) {
     button(486,377,214,active?'停止→手動':'手動に戻す',active?'stop':'manual',!!active||!!m&&control?.mode===1,'#ffad96')
     text(feedback||(!task?.enabled?'利用不可':!ready?'開始条件待ち':'開始要求が可能です'),24,479,25,white,false,665)
   }
-  return {draw,reset,tracker(action){
-    if(buttons.some(b=>b.action===action)) send(action)
-  },click(x,y){
+  function drawDetails(panel) {
+    panel.mesh.visible=details
+    if(!details) return
+    const {c,text,clear}=panel
+    clear()
+    text(labels[config.mode],360,51,28,blue,true,231)
+    fields=[]
+    function box(x,y,w,label,action,color=white,h=53) {
+      c.fillStyle=action===edit?.name?'#185d61':'#193541'
+      c.fillRect(x,y,w,h)
+      text(label,x+12,y+h/2+9,25,color,true,w-23)
+      fields.push({x,y,w,h,action})
+    }
+    box(594,10,109,'閉じる','close',muted)
+    text('FollowPath:',23,107,26,mint,true)
+    let row=124
+    for(const name of Object.keys(bounds)){
+      if(name==='position_gain' && config.mode==='pp') continue
+      const value=edit?.name===name ? edit.value+(edit.typing?'▏':'') : config.values[name]
+      box(20,row,410,name+':  '+value,name,edit?.name===name?mint:white)
+      text(captions[name]+'  '+bounds[name][2],452,row+35,24,muted,false,240)
+      row+=61
+    }
+    if(edit){
+      const [lo,hi,unit]=bounds[edit.name]
+      text(lo+' – '+hi+' '+unit,24,397,24,blue)
+      text(edit.typing?'Ground PC で入力中':'変更前  '+config.values[edit.name],387,397,23,muted,false,301)
+      box(380,432,145,'取消','cancel',muted)
+      if(!edit.typing) box(534,432,166,'適用','apply',mint)
+    }
+    text(feedback||'変更する行を選択',22,467,23,amber,false,edit?345:670)
+  }
+  async function keyboard(target){
+    feedback='Enter で確認 • Esc で取消'
+    refresh()
+    try {
+      const res=await fetch('/mission',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+        body:JSON.stringify({action:'keyboard',inputId:target.inputId,name:target.name,revision:target.revision}),
+        signal:AbortSignal.timeout(65000)})
+      const reply=await res.json()
+      if(edit!==target) return
+      edit=reply.value==null ? null : {...target,value:reply.value,typing:false}
+      feedback=reply.error||'数値を確認して適用'
+    } catch {if(edit===target){dismiss();feedback='PC 入力を利用できません'}}
+    refresh()
+  }
+  function input(action){
+    if(!details || busy) return
+    feedback=''
+    if(action==='close') close()
+    else if(action==='cancel') dismiss()
+    else if(Object.hasOwn(bounds,action)){
+      dismiss()
+      edit={name:action,value:String(config.values[action]),revision:config.revision,
+        typing:true,inputId:crypto.randomUUID()}
+      return keyboard(edit)
+    } else if(action==='apply' && edit && !edit.typing){
+      const [lo,hi]=bounds[edit.name], value=Number(edit.value)
+      if(!Number.isFinite(value)||value<lo||value>hi) feedback='範囲外です。行を選び直してください'
+      else return send('tune',null,{name:edit.name,value,revision:edit.revision})
+    }
+    refresh()
+  }
+  return {draw,drawDetails,reset(){reset();close()},click(x,y,front=false){
+    if(busy) return
+    if(front){
+      const hit=fields.find(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h)
+      if(hit) input(hit.action)
+      return
+    }
     const button=buttons.find(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+62)
-    if(button) send(button.action,button.execution)
+    if(button?.action==='details'){dropdown=false;details=!details;dismiss();feedback='';refresh();return}
+    const wasOpen=dropdown
+    close()
+    if(button?.action==='toggle'){dropdown=!wasOpen;refresh()}
+    else if(button) send(button.action,button.execution)
+    else refresh()
   }}
 }
 
@@ -285,7 +388,7 @@ function video(panel,key,name,y,label) {
   }
 }
 // The toolbar and controller rays are both in viewer space.
-function toolbar(camera,distance,top) {
+function toolbar(camera,distance,top,front) {
   const canvas=document.createElement('canvas')
   canvas.width=900
   canvas.height=150
@@ -317,19 +420,21 @@ function toolbar(camera,distance,top) {
     dir.setFromMatrixColumn(ray,2).negate()
     if(dir.z>=-.001) return -1
     let length=(mesh.position.z-point.z)/dir.z
-    let panelHit=false
-    if (top.parent.visible) {
-      top.updateMatrix()
-      top.parent.updateMatrix()
-      inverse.multiplyMatrices(top.parent.matrix,top.matrix).invert()
+    let panelHit=0
+    for(const target of [front,top]){
+      if(!target.visible || !target.parent.visible) continue
+      target.updateMatrix()
+      target.parent.updateMatrix()
+      inverse.multiplyMatrices(target.parent.matrix,target.matrix).invert()
       local.set(point,dir).applyMatrix4(inverse)
       const t=-local.origin.z/local.direction.z
       if(t>0 && Number.isFinite(t)) {
         const p=local.origin.addScaledVector(local.direction,t)
         if(Math.abs(p.x)<.28 && Math.abs(p.y)<.196) {
           length=t
-          panelHit=true
+          panelHit=target===front?5:4
           uv.set((p.x/.56+.5)*720,(.5-p.y/.392)*504)
+          break
         }
       }
     }
@@ -343,7 +448,7 @@ function toolbar(camera,distance,top) {
       beam.scale.z=size
       tip.position.copy(point).addScaledVector(dir,size)
     }
-    if(panelHit) return 4
+    if(panelHit) return panelHit
     point.addScaledVector(dir,length)
     if(Math.abs(point.y-mesh.position.y)>.04) return -1
     const x=(point.x/.48+.5)*canvas.width
@@ -394,12 +499,17 @@ export function createHud(camera,key) {
   let scroll=0,limit=0,adjusting=false
   const distance=document.getElementById('distance')
   const actions=document.querySelector('meta[name="mission-control"]')?missionActions(key,()=>update()):null
-  const bar=toolbar(camera,distance,top.mesh)
+  const frontPanel=panel(group,0,'追従設定',mint)
+  frontPanel.mesh.position.set(0,0,-1.18)
+  frontPanel.mesh.visible=false
+  frontPanel.mesh.renderOrder=1012
+  const bar=toolbar(camera,distance,top.mesh,frontPanel.mesh)
   distance.oninput=()=>{document.getElementById('meters').value=Number(distance.value).toFixed(2)+' m'}
   const range=document.getElementById('range')
   let state={},last=0,points,reset=false,moved=false
   const update=()=>{
     limit=mission(top,state,scroll,adjusting,actions)
+    actions?.drawDetails(frontPanel)
     scroll=Math.min(scroll,limit)
     front(state.front);rear(state.rear)
     plot(right,document.getElementById('cloud').checked?state:{...state,cloud:[]},
@@ -421,9 +531,6 @@ export function createHud(camera,key) {
   }
   poll()
   return {
-    tracker(action) {
-      if(!adjusting && !reset && group.visible) actions?.tracker(action)
-    },
     adjust(value) {actions?.reset();adjusting=value;update()},
     scroll(y,dt) {
       const next=Math.max(0,Math.min(limit,scroll+y*dt*9))
@@ -431,12 +538,12 @@ export function createHud(camera,key) {
       scroll=next
     },
     walking(value) {moved=value;update()},
-    realign(value) {reset=value;update()},
+    realign(value) {actions?.reset();reset=value;update()},
     draw(d,map) {points=map;state=d;last=performance.now();update()},
     select(event,viewer) {
       const i=bar.hit(event.frame,event.inputSource,viewer)
-      if (i===4) {
-        if (!adjusting) actions?.click(bar.uv.x,bar.uv.y)
+      if (i===4 || i===5) {
+        if (!adjusting && !reset) actions?.click(bar.uv.x,bar.uv.y,i===5)
         return 'mission'
       }
       if (i===3) return 'exit'

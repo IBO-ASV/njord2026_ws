@@ -2,6 +2,7 @@
 import os
 import threading
 import time
+from unittest.mock import patch
 
 os.environ.update(ROS_DOMAIN_ID='119', ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST',
                   RMW_IMPLEMENTATION='rmw_cyclonedds_cpp')
@@ -10,7 +11,7 @@ for key in ('ROS_STATIC_PEERS','CYCLONEDDS_URI','ROS_LOCALHOST_ONLY'):
 
 import rclpy
 from mission_interfaces.msg import TaskInfo
-from mission import SetBool, Mission, ListTasks, StartTask, StopTask, SetControlMode, String
+from mission import SetTransitParameter, TransitConfig, SetBool, Mission, ListTasks, StartTask, StopTask, SetControlMode, String
 from server import Feed
 
 rclpy.init()
@@ -25,7 +26,7 @@ def handle(req,res):
     if isinstance(req,ListTasks.Request):
         res.tasks = [TaskInfo(task_id='test',supports_auto_mode=True),
                      TaskInfo(task_id='off',availability=3,supports_auto_mode=True)]
-    elif isinstance(req, SetBool.Request):
+    elif isinstance(req, (SetBool.Request, SetTransitParameter.Request)):
         res.success = True
     else:
         res.accepted = True
@@ -58,6 +59,23 @@ try:
     for action in ('pp', 'se2'):
         assert bridge.command(dict(action=action))['accepted']
         assert calls[-1].data == (action == 'pp')
+    bridge.transit(TransitConfig(revision=3))
+    tuning = dict(action='tune', name='yaw_gain', value=1.25, revision=3)
+    with patch('mission.subprocess.Popen') as dialog:
+        request = dict(tuning, action='keyboard', inputId='a'*36)
+        dialog.return_value.stdout = ['1.2\n', '=1.25\n']
+        assert bridge.command(request) == {'value':'1.25'}
+        assert feed.snapshot()['transitInput'] == {'id':request['inputId'], 'value':'1.2'}
+        dialog.return_value.stdout = ['bad\n']
+        reject(**request)
+        reject(**dict(request, name='max_speed'))
+        reject(**dict(request, inputId=''))
+        assert dialog.call_count == 2
+    assert bridge.command(tuning)['accepted']
+    assert calls[-1].value == 1.25
+    reject(**dict(tuning, revision=2))
+    reject(**dict(tuning, name='max_speed'))
+    reject(**dict(tuning, value=float('nan')))
     reject('prepare',task='off')
     token = bridge.command(prepare)['token']
     feed.put('control',dict(stop=True,blocked=False))
@@ -77,6 +95,7 @@ try:
     feed.put('mission',dict(state=5,execution='current'))
     reject('manual')
     reject('se2')
+    reject(**tuning)
     reject('stop',execution='old')
     assert bridge.command(dict(action='stop',execution='current'))['accepted']
     assert calls[-1].return_to_manual and calls[-1].execution_id=='current'

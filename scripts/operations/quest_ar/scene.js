@@ -388,7 +388,7 @@ function walk(frame,pose,dt) {
     return
   }
 }
-let adjusting=null, aHeld=false, bHeld=false, trackerHeld=true
+let adjusting=null, aHeld=false, bHeld=false
 const up=new T.Vector3(0,1,0), pivot=new T.Vector3()
 function finishAdjustment(cancel=false) {
   if (adjusting && cancel) {
@@ -399,10 +399,6 @@ function finishAdjustment(cancel=false) {
   hud.adjust(false)
 }
 function controllers(frame,pose,dt) {
-  const left=Array.from(frame.session.inputSources).find(s=>s.handedness==='left')?.gamepad
-  const xPressed=!!left?.buttons[4]?.pressed, yPressed=!!left?.buttons[5]?.pressed
-  if (!trackerHeld && xPressed!==yPressed && !adjusting) hud.tracker(xPressed?'se2':'pp')
-  trackerHeld=!left || xPressed || yPressed
   const pad=Array.from(frame.session.inputSources).find(s=>s.handedness==='right')?.gamepad
   if (!pad) {
     if (adjusting) finishAdjustment(true)
@@ -484,7 +480,6 @@ $('enter').onclick=async()=>{
       }
       reset=true
       place=false
-      trackerHeld=true
       hud.realign(true)
       report('reference-reset')
     })

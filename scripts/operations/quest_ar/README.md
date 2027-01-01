@@ -16,27 +16,27 @@ Three.js は Ground PC から配信するため、現地で CDN への接続は�
 | 右上 | 前方 `/ground_video/image/compressed`、後方 `/ground_video/back_cam_jpeg/compressed` または `/ground_video/back_cam/image_raw` を約5 Hzで更新します。1秒以上新しい画像がなければ未受信と表示します。 |
 | 右下 | NAV / XY。俯瞰図に base_link の X・Y（m）と Yaw（度）を表示します。保存地図への照合または ROS の map 変換が有効な場合は map 基準、変換がない場合は odom 基準と明記します。LAT・LON（有効な GNSS 測位）、HDG（GNSS コンパスの北基準方位）、BAT（電池残量）。入力のない項目は「—」です。 |
 
-### 通常航行の追従方式を選ぶ
+### 通常航行の追従方式と設定を変更する
 
-Task 1・3・4 の通常航行では、Mission Manager の起動時に SE2 FF+P を選択します。変更は IDLE 中だけ受け付けます。選択は次のタスクにも引き継ぎますが、Mission Manager を再起動すると SE2 に戻ります。Task 2 の MPPI と着桟時の DockingSE2 は変わりません。
+次節の手順で Mission Control を有効にします。方式の切り替えと設定の変更は IDLE 中だけ可能です。Task 1・3・4 の通常航行で設定を共有します。Task 2 の MPPI と着桟時の DockingSE2 は対象外です。
 
-| 操作 | SE2 FF+P | Holonomic Pure Pursuit |
+1. 左上の「通常航行」のプルダウンをトリガーで開き、SE2 FF+P または Holonomic PP を選びます。
+2. 「詳細」で正面に設定パネルを表示し、変更したい行をトリガーで選びます。
+3. Ground PC に数値入力欄が開きます。物理キーボードで数値を入力し、正面パネルにも同じ数字が表示されることを確認します。Enter で入力を終えます。Esc または 60 秒のタイムアウトで入力を取り消します。
+4. 変更前の値と単位を確認し、トリガーで「適用」を選びます。Enter だけでは設定は変わりません。「取消」で編集中の値を破棄できます。
+
+Ground PC のデスクトップから起動してください。数値入力には Python の Tkinter が必要です。更新後は Ground PC と艇側の両方で `mission_interfaces` とそれを使うパッケージを再ビルドしてください。
+
+| 項目 | 用途 | 入力範囲 |
 |---|---|---|
-| Quest の Mission Control | 「X SE2 FF+P」 | 「Y 横移動PP」 |
-| Quest 左コントローラ | X | Y |
-| Ground の専用端末 | 1 | 2 |
+| `reference_speed` | 巡航速度 | 0.05～0.45 m/s |
+| `position_gain` | 位置ゲイン（SE2 のみ） | 0.1～2.0 /s |
+| `yaw_gain` | 方位ゲイン | 0.1～2.0 /s |
+| `lookahead` | PP の先読み距離。SE2 でも終点方位の補間と経路の探索に使用 | 0.25～3.0 m |
 
-Quest では次節の手順で Mission Control を有効にします。パネルの ● は Mission Manager が選択した方式を示します。位置合わせ中や AUTO 確認中は X・Y を使えません。
+入力範囲はソフトウェアの制約です。すべての値で実艇の安定性を確認したわけではありません。速度上限、加速度上限、衝突予測の設定はこの画面から変更できません。
 
-Ground PC では別端末でリポジトリのルートから次のコマンドを実行します。Fast DDS を使う場合は起動時と同じ `--rmw fastdds` を追加してください。
-
-```bash
-scripts/operations/run_agx_pair.sh ground --tracker-keys
-```
-
-`Selected` を確認してからタスクを開始してください。専用端末は q で終了します。終了しても選択は変わりません。
-
-両方の操作は `/mission/set_holonomic_pp`（SetBool）を使用します。Mission Manager は選択を `/mission/holonomic_pp` に配信し、FollowPath は開始時の方式を再計画中も保持します。どちらの方式も予測した船体外形が障害物に重なると指令を拒否します。MPPI のように迂回用の速度候補は探索しないため、障害物の回避には大域経路の再計画が必要です。
+Mission Manager は選択と数値を `/mission/transit_config` で配信します。次の FollowPath 開始時に反映し、再計画中も保持します。編集内容は YAML に保存しません。通常の起動では Mission Manager の再起動時に SE2 FF+P と `robot/config/nav2_params_jazzy.yaml` の FollowPath 初期値に戻ります。両方式とも予測した船体外形が障害物に重なると指令を拒否します。迂回には大域経路の再計画が必要です。
 
 ### MR からタスクを送信する
 

@@ -105,7 +105,7 @@ class Survey:
 
 def project(data):
     """Never mix unregistered odom data with fixed survey coordinates."""
-    result = {k:data[k] for k in ('fix','battery','heading','front','rear','mission','control','health','tracker','preparation') if k in data}
+    result = {k:data[k] for k in ('fix','battery','heading','front','rear','mission','control','health','tracker','transitInput','preparation') if k in data}
     result['survey'] = True
     match = data.get('match')
     if not match:

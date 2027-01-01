@@ -1,35 +1,73 @@
-// Test the XR controls without a headset or a ROS connection.
+// Exercise Mission Control's trigger targets and keyboard without a headset.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const vm = require('node:vm')
 const hud = fs.readFileSync(__dirname+'/hud.js','utf8')
-const scene = fs.readFileSync(__dirname+'/scene.js','utf8')
-const requests=[]
+let finishInput
+const requests=[], labels=[]
 const ctx = vm.createContext({
-  mint:1,blue:2,white:3,amber:4,muted:5,AbortSignal,performance,
+  crypto:require("node:crypto").webcrypto,mint:1,blue:2,white:3,amber:4,muted:5,AbortSignal,performance,
   fetch:async (url,req)=>{
-    requests.push(JSON.parse(req.body).action)
-    return {ok:true,json:async()=>({accepted:true,message:'OK'})}
+    const request=JSON.parse(req.body)
+    requests.push(request)
+    if(request.action==='keyboard') return new Promise(resolve=>{
+      finishInput=value=>resolve({ok:true,json:async()=>({value})})
+    })
+    return {ok:true,json:async()=>({accepted:true,message:'OK',value:'1.4'})}
   }
 })
 vm.runInContext(hud.slice(hud.indexOf('function missionActions'),hud.indexOf('function mission(')),ctx)
-const actions=ctx.missionActions('test',()=>{})
-const draw=state=>actions.draw({c:{fillRect(){}},text(){}},{mission:{state},tracker:'se2'})
-ctx.hud=actions
-vm.runInContext('let adjusting=null,trackerHeld=true,aHeld=false,bHeld=false;'+
-  scene.slice(scene.indexOf('function controllers('),scene.indexOf('let viewerSpace')),ctx)
-const press=(x=false,y=false)=>ctx.controllers({session:{inputSources:[
-  {handedness:'left',gamepad:{buttons:[,,,,{pressed:x},{pressed:y}]}}
-]}})
+const state={mission:{state:0},tracker:{mode:'se2',revision:5,values:{
+  reference_speed:.4,position_gain:.8,yaw_gain:1,lookahead:1
+}}}
+const panel={c:{fillRect(){}},text(label){labels.push(String(label))},clear(){},mesh:{}}
+const draw=()=>{actions.draw(panel,state);actions.drawDetails(panel)}
+const actions=ctx.missionActions('test',draw)
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
 async function run(){
-  draw(0)
-  press();press(false,true);await settle();press(false,true)
-  press();press(true);await settle()
-  actions.click(480,260);await settle()
-  draw(5)
-  press();press(true);actions.click(240,260)
-  assert.deepEqual(requests,['pp','se2','pp'])
-  console.log('PASS X/Y, held button, panel, running lock')
+  draw()
+  actions.click(280,257)
+  actions.click(230,398)
+  await settle()
+  assert.equal(requests.pop().action,'pp')
+  state.tracker.mode='pp'
+  draw()
+  actions.click(600,260)
+  assert(panel.mesh.visible)
+  actions.click(100,260,true) // PP lookahead
+  const request=requests.pop()
+  assert.equal(request.action,'keyboard')
+  state.transitInput={id:request.inputId,value:'1.4'}
+  draw()
+  assert(labels.some(s=>s.includes('1.4▏')))
+  actions.click(610,450,true)
+  finishInput('1.4')
+  await settle()
+  assert.equal(requests.length,0)
+  actions.click(610,450,true)
+  await settle()
+  const tune=requests.pop()
+  assert.deepEqual([tune.action,tune.name,tune.revision,tune.value],['tune','lookahead',5,1.4])
+  actions.click(100,190,true)
+  assert.equal(requests.pop().name,'yaw_gain')
+  finishInput('9')
+  await settle()
+  actions.click(610,450,true)
+  assert.equal(requests.length,0)
+  for(const invalidate of [()=>state.tracker.revision++,()=>state.mission.state=5]){
+    actions.click(110,140,true)
+    const {inputId}=requests.pop()
+    invalidate()
+    draw()
+    assert.deepEqual(requests.pop(),{action:'dismiss',inputId})
+    finishInput('0.3')
+    await settle()
+    actions.click(610,450,true)
+    assert.equal(requests.length,0)
+  }
+  assert(!panel.mesh.visible)
+  actions.click(280,257);actions.click(230,398)
+  assert.equal(requests.length,0)
+  console.log('PASS dropdown, Ground keyboard preview, apply, range, revision and IDLE guards')
 }
 run().catch(e=>{console.error(e);process.exitCode=1})
