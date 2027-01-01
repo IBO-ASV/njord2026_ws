@@ -36,6 +36,12 @@ world.add(survey)
 let mapPoints
 const boat = new T.Mesh(new T.ConeGeometry(.45,1.65,4).rotateX(-Math.PI/2),
                         material(T.MeshBasicMaterial,0xfff5cf))
+// ROS X forward, Y left, Z up. The display feed carries yaw only.
+const base = new T.Group()
+for (const [axis,color] of [[[1,0,0],0xff4545],[[0,1,0],0x44ff70],[[0,0,1],0x47aaff]]) {
+  base.add(new T.ArrowHelper(xyz(axis),new T.Vector3(),.85,color,.2,.13))
+}
+world.add(base)
 const grid = new T.GridHelper(30,30,0x5aa3b7,0x5aa3b7)
 grid.material.transparent = true
 grid.material.opacity = .19
@@ -60,6 +66,8 @@ function draw(d) {
   if (d.boat) {
     boat.position.copy(xyz(d.boat))
     boat.rotation.y = d.boat[3]
+    base.position.copy(boat.position)
+    base.rotation.y = d.boat[3]
     center.copy(boat.position)
   }
   for (const [name,obj] of Object.entries(layers)) {
@@ -68,7 +76,7 @@ function draw(d) {
     obj.geometry = new T.BufferGeometry().setFromPoints(d[name].map(xyz))
   }
   // The bounds of a single scan change even with a stationary LiDAR.
-  if (!d.boat && mapPoints) {
+  if ((!d.boat || d.replay) && mapPoints) {
     if (d.pool25) center.copy(xyz([12.933/2,24.907/2,0]))
     else survey.geometry.boundingBox.getCenter(center)
   } else if (!d.boat) {
@@ -87,7 +95,8 @@ function draw(d) {
 }
 function visibility() {
   survey.visible=!!mapPoints && $("survey").checked
-  boat.visible = !!data.boat
+  base.visible = !!data.boat
+  boat.visible = !!data.boat && !data.replay
   for (const [name,obj] of Object.entries(layers)) obj.visible = $(name).checked && !!data[name]?.length
   for (const m of materials) m.opacity = Number($('opacity').value)/100
 }
@@ -136,7 +145,13 @@ async function poll() {
       $('mapControl').hidden=false
       if (d.pool25) {
         $('pool').hidden=false
-        fill('',startPose)
+        if (d.replay) {
+          // The recorded eye point is almost coincident with the survey rig.
+          viewpoints.push([1.35,-5.22,2.15,82.54])
+          $('pool').add(new Option('再生・機材の後方 3 m'))
+          $('pool').selectedIndex=viewpoints.length-1
+        }
+        $('pool').onchange()
       }
       $('seed').hidden=!d.canSeed
       fill('s',d.initial || (d.pool25?startPose:[0,0,0,0]))
@@ -147,7 +162,7 @@ async function poll() {
     feedStatus=status
     last = performance.now()
     const match=d.match?'ICP '+d.match.rmse+' m · '+Math.round(d.match.overlap*100)+'% / ':d.survey?(d.preview?'地図のみ / ':'未照合 / '):''
-    $('state').textContent = match+(mapPoints?'地図 '+mapPoints.length+' 点  /  ':'')+(d.demo?'DEMO  ·  ':'')+(d.boat?'船体位置あり':'船体位置なし')+'  /  '+(d.cloud?.length||0)+' 点'
+    $('state').textContent = match+(mapPoints?'地図 '+mapPoints.length+' 点  /  ':'')+(d.demo?'DEMO  ·  ':'')+(d.replay?(d.boat?'収録 base_link':'収録 TF なし'):d.boat?'船体位置あり':'船体位置なし')+'  /  '+(d.cloud?.length||0)+' 点'
   } catch (e) {
     if(feedStatus!=='failed') report('data',e)
     feedStatus='failed'
@@ -217,7 +232,12 @@ $('enter').onclick=async()=>{
     await renderer.xr.setSession(session)
     report('ready')
     renderer.xr.getReferenceSpace().addEventListener('reset',()=>{
-      // The old odom alignment is no longer valid. Wait for an explicit re-anchor.
+      // Re-anchoring a live full-scale overlay requires a known physical viewpoint.
+      if (data.replay || data.demo || $('mode').value==='mini') {
+        place=true
+        report('reference-realign')
+        return
+      }
       reset=true
       place=false
       hud.realign(true)
@@ -236,6 +256,8 @@ renderer.setAnimationLoop((_,frame)=>{
   const pose=frame?.getViewerPose(renderer.xr.getReferenceSpace())
   if (pose && place) align(pose)
   anchor.visible=!reset && !place && last>0 && performance.now()-last<3000 && (!frame || !!pose)
+  layers.cloud.material.size=frame?8:3
+  survey.material.size=frame?5:3
   hud.layout(!!frame)
   renderer.render(scene,camera)
   if (pose && firstFrame) {

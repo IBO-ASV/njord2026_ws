@@ -1,5 +1,6 @@
 """Test the authenticated, isolated pool replay using the private QR output file."""
 import json
+import math
 from pathlib import Path
 import ssl
 import sys
@@ -35,8 +36,10 @@ request('initial', seed)
 for _ in range(30):
     time.sleep(.2)
     data = request('state')
-    if data.get('match') and data['initial'] == seed:
+    if data.get('match') and data.get('boat') and data['initial'] == seed:
+        assert len(data['boat']) == 4 and all(map(math.isfinite, data['boat']))
+        assert math.dist(data['boat'][:3], seed[:3]) < 5
         print('PASS', data['match'])
         break
 else:
-    raise AssertionError('No valid registration')
+    raise AssertionError('No valid registration with replay TF')
