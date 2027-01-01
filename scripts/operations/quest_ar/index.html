@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Njord · 空間表示</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e0eeff;background:radial-gradient(ellipse at 53% 50%,#143443,#07111c 72%);font:16px system-ui}
+canvas{position:fixed;inset:0;z-index:-1}header,footer{display:flex;align-items:center;gap:15px;flex-wrap:wrap;padding:22px 3vw}
+header{background:linear-gradient(#07111cea,transparent)}b{letter-spacing:.16em}#state{color:#87f8de;margin-left:auto}
+footer{position:fixed;bottom:0;width:100%;background:#07111ce0;border-top:1px solid #304858}
+input,select,button{accent-color:#66ecdd;font:inherit;border-radius:9px;border:1px solid #496171;padding:10px;color:white;background:#102533}
+button{background:#7dfad9;color:#072427;font-weight:700;cursor:pointer}button:disabled{opacity:.55}input[type=number]{width:6em}
+label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:#b1c7d8;width:100%}
+[hidden]{display:none}#align{display:flex;gap:8px;flex-wrap:wrap}#align[hidden]{display:none}
+</style>
+<header><b>NJORD / AR</b><span>odom</span><span id="state">接続中…</span></header>
+<footer>
+<label style="color:#64defe"><input type="checkbox" id="cloud" checked>点群</label>
+<label style="color:#7bffb8"><input type="checkbox" id="plan" checked>予定航路</label>
+<label style="color:#ffb15c"><input type="checkbox" id="trail" checked>航跡</label>
+<label>不透明度<input id="opacity" type="range" min="10" max="95" value="45"></label>
+<select aria-label="表示方式" id="mode"><option value="mini">ミニマップ 1:30</option><option value="real">実寸 1:1</option></select>
+<div id="align" hidden>視点の位置と正面方向（odom）
+<label>X m<input id="x" type="number" step="any" value="0"></label>
+<label>Y m<input id="y" type="number" step="any" value="0"></label>
+<label>Z m<input id="z" type="number" step="any" value="1.6"></label>
+<label>Yaw °<input id="yaw" type="number" step="any" value="0"></label></div>
+<button id="enter" disabled>パススルーに重ねる</button>
+<span id="hint">WebXRを確認中…</span></footer>
+<script type="module" src="/scene.js"></script>
+</html>

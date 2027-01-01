@@ -2,6 +2,14 @@
 # Isolated Quest viewer test for the current Ground and AGX checkouts.
 set -eo pipefail
 ops=$(dirname "$(realpath "$0")")
+if [[ ${1:-} == --ar ]]; then
+    shift
+    if [[ " $* " != *" --demo "* ]]; then
+        source /opt/ros/jazzy/setup.bash
+        source "$ops/agx_dds.bash" ground
+    fi
+    exec /usr/bin/python3 -B "$ops/quest_ar/server.py" "$@"
+fi
 if [[ ${1:-} == --desktop ]]; then
     exec "$HOME/.local/share/njord-quest/bin/python" -Es "$ops/quest_desktop.py"
 fi
