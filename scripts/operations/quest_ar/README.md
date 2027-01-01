@@ -3,6 +3,25 @@
 Ground PC で実行します。初回はこのディレクトリで `npm ci --ignore-scripts` を実行してください。
 Three.js は Ground PC から配信するため、現地で CDN への接続は不要です。
 
+## Deco の Wi-Fi で表示する
+
+Quest を Ground PC の共有 LAN（192.168.1.0/24）につながる Wi-Fi に接続します。
+Ground PC で次のコマンドを実行し、端末に表示された QR コードを Quest で読み取ってください。
+
+```bash
+~/rosnet-quest-test.sh --ar --demo --wifi
+```
+
+Quest Browser で「没入型MRを開始」を押します。実データに切り替えるには Ctrl+C で停止し、
+`~/rosnet-quest-test.sh --ar --wifi` を実行して新しい QR コードを読み取ります。
+閲覧キーは起動ごとに変わります。QR コードと URL は共有しないでください。
+
+`--wifi` は 192.168.1.1 のみで待ち受けます。既定ポートは TCP 8770 です。
+自己署名証明書と秘密鍵を Ground の `~/.config/njord/quest-ar/wifi.pem` に保存します。
+このファイルを Quest にコピーしないでください。証明書の警告が出た場合は、接続先と
+SHA-256 指紋を Ground の端末表示と照合してください。確認できない場合やブラウザが
+WebXR を許可しない場合は、信頼済みの証明書を使う `--https` 方式を利用してください。
+
 ## USB で表示する
 
 1. Quest の開発者モードと USB デバッグを有効にし、データ通信対応の USB ケーブルで Ground PC に接続します。Quest でこの PC のデバッグを許可してください。Ground PC では `adb` を使います。
@@ -22,7 +41,7 @@ Three.js は Ground PC から配信するため、現地で CDN への接続は�
 
 USB 転送中はケーブルを接続したままにします。既定ポートは 8770 です。
 `--usb` を外すと Ground PC のブラウザでプレビューできます。
-無線で使う場合は、Quest が信頼する証明書とホスト名を用意し、`--usb` の代わりに
+既存の証明書で無線接続する場合は、Quest が信頼する証明書とホスト名を用意し、`--usb` の代わりに
 `--https HOST CERT KEY` を指定してください。HOST は Ground の LAN 側 IPv4 に名前解決でき、証明書の対象に含まれる必要があります。
 平文 HTTP の LAN アドレスでは WebXR を開始できません。
 

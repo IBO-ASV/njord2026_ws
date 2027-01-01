@@ -10,6 +10,7 @@ import shutil
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -140,16 +141,45 @@ def reverse(*options):
     return subprocess.run([adb, 'reverse', *options], env=env).returncode
 
 
+def wifi_certificate():
+    host = '192.168.1.1'
+    folder = Path.home() / '.config/njord/quest-ar'
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    pem = folder / 'wifi.pem'
+    if not pem.exists() or subprocess.run(
+            ['openssl', 'x509', '-in', pem, '-noout', '-checkend', '86400'],
+            stdout=subprocess.DEVNULL).returncode:
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            cert, key = Path(tmp) / 'cert.pem', Path(tmp) / 'key.pem'
+            subprocess.run(['openssl', 'req', '-x509', '-newkey', 'ec',
+                            '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes',
+                            '-days', '365', '-subj', f'/CN={host}',
+                            '-addext', f'subjectAltName=IP:{host}',
+                            '-addext', 'basicConstraints=critical,CA:FALSE',
+                            '-addext', 'extendedKeyUsage=serverAuth',
+                            '-out', cert, '-keyout', key], check=True)
+            cert.chmod(0o600)
+            with cert.open('ab') as out:
+                out.write(key.read_bytes())
+            cert.replace(pem)
+    subprocess.run(['openssl', 'x509', '-in', pem, '-noout', '-fingerprint', '-sha256'],
+                   stdout=sys.stderr, check=True)
+    return host, str(pem), None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--port', type=int, default=8770)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--wifi', action='store_true', help='LAN HTTPS on 192.168.1.1 with local certificate')
     mode.add_argument('--usb', action='store_true')
     mode.add_argument('--https', nargs=3, metavar=('HOST','CERT','KEY'))
     args = parser.parse_args()
     if not all(f.is_file() for f in FILES.values()):
         parser.error(f'Run npm ci --ignore-scripts in {ROOT}')
+    if args.wifi:
+        args.https = wifi_certificate()
     host = args.https[0] if args.https else '127.0.0.1'
     with ThreadingHTTPServer((host, args.port), Handler) as server:
         if args.https:
