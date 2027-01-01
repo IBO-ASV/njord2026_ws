@@ -73,6 +73,7 @@
         "service_servers": [],
         "service_clients": [
           "/mission/list_tasks",
+          "/mission/get_task_waypoints",
           "/mission/set_transit_mode",
           "/mission/set_transit_parameter",
           "/mission/get_status",

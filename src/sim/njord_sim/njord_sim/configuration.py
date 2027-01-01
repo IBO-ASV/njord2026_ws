@@ -198,6 +198,9 @@ def configurations(task_id, directory, with_task2=False):
         (Path(share("motion_supervisor")) / "config/control_policy.yaml").read_text()
     )
     common = policy["control_policy"]["common"]
+    if task_id == "harbor":
+        policy["control_policy"]["health_signals"].append("driver_heartbeat")
+        common["require_driver_heartbeat"] = True
     common.update(
         require_nav2_ready=True,
         require_task_ready=True,

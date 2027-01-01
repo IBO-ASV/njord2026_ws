@@ -34,13 +34,13 @@ function panel(parent,side,title,accent,upper=false) {
   return {c,text,clear,map,mesh}
 }
 
-function network(panel,links,stale) {
+function network(panel,links,stale,elapsed) {
   const {text,clear}=panel
   clear()
   text(stale?'受信停止':links.length?'ROS 2  /  PROBE':'監視データなし',447,53,24,stale?amber:muted,true,244)
   for(const [i,src] of ['ground','agx'].entries()) {
     const link=links.find(l=>l.src===src)
-    const y=116+207*i
+    const y=110+184*i
     const status=link?.status||'—'
     const q=link?.quality
     text(i?'AGX → Ground':'Ground → AGX',32,y,33,white,true)
@@ -54,9 +54,57 @@ function network(panel,links,stale) {
       text(value,x,y+131,24,/NO |NOT |DOWN|FAILED|\?/.test(value)?amber:blue,true,101)
     })
   }
+  if(elapsed!=null) text('端末 ↔ Ground   HTTPS 応答 '+elapsed+' ms',32,477,24,blue,true)
 }
 
-function plot(panel,d,range,stale,points,reset,moved) {
+// Local east/north basis from the simultaneous GNSS and body poses.
+function geoFrame(d) {
+  if(!d.fix || Math.abs(d.fix[0])>85 || !d.boat || !Number.isFinite(d.heading)) return null
+  const [lat,lon]=d.fix, rad=Math.PI/180, meters=6378137*rad
+  const longitudeScale=meters*Math.cos(lat*rad)
+  const theta=d.boat[3]-(90-d.heading)*rad, c=Math.cos(theta), s=Math.sin(theta)
+  const local=([id,a,b])=>{
+    const east=(b-lon)*longitudeScale, north=(a-lat)*meters
+    return [d.boat[0]+c*east-s*north,d.boat[1]+s*east+c*north,d.boat[2],id]
+  }
+  return {local,theta}
+}
+
+const tiles=new Map()
+function basemap(c,[lat,lon],scale) {
+  const angle=lat*Math.PI/180
+  const width=2*Math.PI*6378137*Math.cos(angle)*scale
+  const zoom=Math.max(1,Math.min(19,Math.round(Math.log2(width/256))))
+  const n=2**zoom, size=width/n
+  const x=n*(lon/360+.5), y=n*(1-Math.asinh(Math.tan(angle))/Math.PI)/2
+  let count=0
+  for(let i=Math.floor(x-187/size);i<=Math.floor(x+187/size);i++){
+    for(let j=Math.floor(y-187/size);j<=Math.floor(y+187/size);j++){
+      const key=zoom+'/'+((i+n)%n)+'/'+j
+      let tile=tiles.get(key)
+      if(!tile || tile.retry<performance.now()){
+        tile=new Image()
+        tile.crossOrigin='anonymous'
+        tile.referrerPolicy='origin'
+        tile.onerror=()=>{tile.retry=performance.now()+60000}
+        tile.src='https://tile.openstreetmap.org/'+key+'.png'
+        tiles.set(key,tile)
+        if(tiles.size>48) tiles.delete(tiles.keys().next().value)
+      }
+      if(tile.naturalWidth) {
+        c.drawImage(tile,(i-x)*size,(j-y)*size,size+.5,size+.5)
+        count++
+      }
+    }
+  }
+  if(count) {
+    c.fillStyle='rgba(3,22,39,.34)'
+    c.fillRect(-188,-188,376,376)
+  }
+  return count
+}
+
+function plot(panel,d,range,stale,points,reset,moved,frame,waypoints) {
   const {c,text,clear}=panel
   clear()
   if(reset) {
@@ -68,13 +116,18 @@ function plot(panel,d,range,stale,points,reset,moved) {
   const boat=d.boat, x=boat?.[0]??0, y=boat?.[1]??0
   const state=moved?'仮想移動中 · トリガーで戻る':(d.replay?'再生 · ':'')+(d.survey?(d.preview?'地図のみ':d.match?'ICP '+d.match.rmse+' m':'未照合'):d.demo?'DEMO':boat?'船体中心':d.cloud?.length||d.plan?.length||d.trail?.length?'odom 原点中心':'ROS データ待ち')
   text(stale?'受信停止':state,408,53,25,stale||d.demo||!boat?amber:mint,true)
+  if(!range) range=Math.min(500,Math.max(30,...waypoints.map(([a,b])=>1.14*Math.hypot(a-x,b-y))))
   const scale=180/range
   c.save()
   c.translate(223,281)
   c.beginPath()
   c.arc(0,0,187,0,2*Math.PI)
   c.clip()
-  c.strokeStyle='#365366'
+  const tilesShown=frame && document.getElementById('basemap').checked && basemap(c,d.fix,scale)
+  // Coordinates below use -Y to the right and +X up. Rotate to north-up.
+  const rotation=frame?Math.PI/2+frame.theta:0
+  c.rotate(rotation)
+  c.strokeStyle=tilesShown?'#ffffff55':'#365366'
   for (const r of [60,120,180]) {
     c.beginPath()
     c.arc(0,0,r,0,2*Math.PI)
@@ -89,12 +142,26 @@ function plot(panel,d,range,stale,points,reset,moved) {
   }
   c.fillStyle=blue
   for(const [px,py] of d.cloud||[]) c.fillRect((y-py)*scale,(x-px)*scale,3,3)
-  for(const [points,color] of [[d.plan,mint],[d.trail,amber]]) {
+  for(const [points,color] of [[waypoints,'#d4abff'],[d.plan,mint],[d.trail,amber]]) {
+    c.setLineDash(points===waypoints?[6,6]:[])
     c.strokeStyle=color
     c.lineWidth=5
     c.beginPath()
     for(const [px,py] of points||[]) c.lineTo((y-py)*scale,(x-px)*scale)
     c.stroke()
+  }
+  c.setLineDash([])
+  for(const [a,b,,id] of waypoints){
+    c.save()
+    c.translate((y-b)*scale,(x-a)*scale)
+    c.rotate(-rotation)
+    c.fillStyle='#452774'
+    c.strokeStyle='#fff'
+    c.lineWidth=2
+    c.beginPath();c.arc(0,0,7,0,2*Math.PI);c.fill();c.stroke()
+    c.fillRect(6,-23,Math.min(76,10+String(id).length*11),23)
+    text(String(id),10,-6,18,white,true,68)
+    c.restore()
   }
   if(boat) {
     c.rotate(-boat[3])
@@ -104,7 +171,9 @@ function plot(panel,d,range,stale,points,reset,moved) {
     c.fill()
   }
   c.restore()
-  text('+X',205,94,22,muted)
+  text(frame?'N':'＋X',209,94,22,white,true)
+  text(tilesShown?'© OpenStreetMap contributors':frame?'背景地図なし':'GNSS・方位待ち',22,489,18,muted,false,290)
+  text(Math.round(range)+' m',325,489,18,blue)
   const position=boat && new T.Vector3(...boat.slice(0,3))
   const forward=boat && new T.Vector3(Math.cos(boat[3]),Math.sin(boat[3]),0)
   if (boat && d.mapTF) {
@@ -126,7 +195,21 @@ function plot(panel,d,range,stale,points,reset,moved) {
 function missionActions(key,refresh) {
   let tasks=[], index=0, ticket=null, busy=false, feedback='一覧を更新してください'
   let buttons=[], generation=0, dropdown=false, details=false, edit=null
-  let fields=[], config=null
+  let fields=[], config=null, waypoints=[], previewSeq=0
+  async function preview(){
+    const task=tasks[index]?.id, seq=++previewSeq
+    waypoints=[]
+    if(!task) return
+    try{
+      const res=await fetch('/mission',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+        body:JSON.stringify({action:'preview',task}),signal:AbortSignal.timeout(4500)})
+      const reply=await res.json()
+      if(seq!==previewSeq) return
+      waypoints=reply.points||[]
+      if(reply.error && !busy && !ticket) feedback=reply.error
+    } catch {if(seq===previewSeq && !busy && !ticket) feedback='waypoint 未取得'}
+    refresh()
+  }
   const labels={se2:'SE2 FF+P',pp:'Holonomic PP',mppi:'Nav2 MPPI'}
   const captions={reference_speed:'巡航速度',position_gain:'位置ゲイン',yaw_gain:'方位ゲイン',lookahead:'先読み距離'}
   const bounds={reference_speed:[0.05,0.45,'m/s'],position_gain:[0.1,2,'1/s'],
@@ -153,6 +236,7 @@ function missionActions(key,refresh) {
       index=(index+(action==='next'?1:-1)+tasks.length)%tasks.length
       reset()
       feedback=''
+      preview()
       refresh()
       return
     }
@@ -173,6 +257,7 @@ function missionActions(key,refresh) {
         tasks=reply.tasks
         index=0
         feedback=tasks.length?'':'タスクなし'
+        preview()
       } else if(action==='prepare') {
         if(current!==generation) {feedback='確認を中止しました';return}
         ticket={token:reply.token,until:performance.now()+7000}
@@ -198,6 +283,14 @@ function missionActions(key,refresh) {
       c.fillRect(x,y,w,62)
       text(label,x+12,y+42,29,enabled&&!busy?color:muted,true,w-22)
       if(enabled&&!busy) buttons.push({x,y,w,action,execution:m?.execution})
+    }
+    if(typeof d.joyEnabled==='boolean'){
+      button(484,8,212,'/joy '+(d.joyEnabled?'ON':'OFF'),'joy',!ticket,d.joyEnabled?mint:amber)
+      for(const [i,name,color] of [[0,'red','#ff534d'],[1,'yellow','#ffe354'],[2,'green','#3cff91']]){
+        c.fillStyle=d[name]?color:'#344453'
+        c.beginPath();c.arc(367+42*i,40,16,0,Math.PI*2);c.fill()
+      }
+      if(!busy && !ticket) buttons.at(-1).enabled=!d.joyEnabled
     }
     config=d.tracker
     const selectable=m?.state===0 && !ticket && !!labels[config?.mode]
@@ -228,7 +321,8 @@ function missionActions(key,refresh) {
       text(task?.id||'—',237,417,25,muted,true,226)
     }
     button(486,377,214,active?'停止→手動':'手動に戻す',active?'stop':'manual',!!active||!!m&&control?.mode===1,'#ffad96')
-    text(feedback||(!task?.enabled?'利用不可':!ready?'開始条件待ち':'開始要求が可能です'),24,479,25,white,false,665)
+    const lost=d.health?.some(([name,status])=>name==='driver_heartbeat' && status!==1)
+    text(control?.stop?'緊急停止':lost?'/joy 未受信 · AUTO 抑止中':feedback||(!task?.enabled?'利用不可':!ready?'開始条件待ち':'開始要求が可能です'),24,479,25,white,false,665)
   }
   function drawDetails(panel) {
     panel.mesh.visible=details
@@ -294,7 +388,7 @@ function missionActions(key,refresh) {
     }
     refresh()
   }
-  return {draw,drawDetails,reset(){reset();close()},click(x,y,front=false){
+  return {draw,drawDetails,get waypoints(){return waypoints},reset(){reset();close()},click(x,y,front=false){
     if(busy) return
     if(front){
       const hit=fields.find(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h)
@@ -306,7 +400,7 @@ function missionActions(key,refresh) {
     const wasOpen=dropdown
     close()
     if(button?.action==='toggle'){dropdown=!wasOpen;refresh()}
-    else if(button) send(button.action,button.execution)
+    else if(button) send(button.action,button.execution,button.action==='joy'?{enabled:button.enabled}:{})
     else refresh()
   }}
 }
@@ -324,7 +418,9 @@ function mission(panel,d,offset,adjusting,actions) {
   const phases=['IDLE','VALIDATING','CONFIGURING','WAIT INPUT','WAIT AUTO','RUNNING','PAUSED','CANCELING','SUCCEEDED','FAILED','REJECTED']
   const health=['UNKNOWN','OK','DEGRADED','ERROR','STALE','DISABLED']
   const rows=[
-    ['Task',m?.task], ['State',phases[m?.state]], ['Stage',m?.stage],
+    ['Task',m?.task], ['State',phases[m?.state]],
+    ...(d.lamp?[['三色灯', (d.lamp.blink?'点滅 '+d.lamp.period+' s':'点灯')+' · '+d.lamp.reason]]:[]),
+    ['Stage',m?.stage],
     ['Progress',m?.progress!=null?m.progress+'%':null],
     ['要求モード',['MANUAL','AUTO'][c?.mode]],['AUTO 許可',c?(c.auto?'許可':'不可'):null],
     ['実際の出力源',['停止','手動','自律','SBUS'][c?.source]],
@@ -344,7 +440,7 @@ function mission(panel,d,offset,adjusting,actions) {
   }
   const visible=actions?3:8
   const max=Math.max(0,lines.length-visible), first=Math.min(Math.round(offset),max)
-  text(c?.stop?'緊急停止':!m?'未受信':'右スティック ↕',431,52,26,c?.stop||!m?amber:mint,true,240)
+  if(typeof d.joyEnabled!=='boolean') text(c?.stop?'緊急停止':!m?'未受信':'右スティック ↕',431,52,26,c?.stop||!m?amber:mint,true,240)
   lines.slice(first,first+visible).forEach(([name,v],i)=>{
     text(name,26,106+i*49,24,muted,false,215)
     text(v,253,106+i*49,26,white,false,430)
@@ -508,23 +604,26 @@ export function createHud(camera,key) {
   const bar=toolbar(camera,distance,top.mesh,frontPanel.mesh)
   distance.oninput=()=>{document.getElementById('meters').value=Number(distance.value).toFixed(2)+' m'}
   const range=document.getElementById('range')
-  let state={},last=0,points,reset=false,moved=false
+  let state={},last=0,points,reset=false,moved=false,markers=[]
   const update=()=>{
     limit=mission(top,state,scroll,adjusting,actions)
     actions?.drawDetails(frontPanel)
     scroll=Math.min(scroll,limit)
     front(state.front);rear(state.rear)
+    const frame=geoFrame(state)
+    markers=frame && actions ? actions.waypoints.map(frame.local) : []
     plot(right,document.getElementById('cloud').checked?state:{...state,cloud:[]},
-    Number(range.value),!last,document.getElementById('survey').checked?points:null,reset,moved)
+    Number(range.value),!last,document.getElementById('survey').checked?points:null,reset,moved,frame,markers)
   }
-  range.onchange=update
+  document.getElementById('basemap').onchange=range.onchange=update
   update()
   network(left,[],false)
   async function poll() {
     try {
+      const started=performance.now()
       const res=await fetch('/network',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(1500)})
       if(!res.ok) throw Error()
-      network(left,await res.json(),false)
+      network(left,await res.json(),false,Math.round(performance.now()-started))
     } catch { network(left,[],true) }
     if(last && performance.now()-last>3000) {
       state={}; last=0; update()
@@ -541,7 +640,7 @@ export function createHud(camera,key) {
     },
     walking(value) {moved=value;update()},
     realign(value) {actions?.reset();reset=value;update()},
-    draw(d,map) {points=map;state=d;last=performance.now();update()},
+    draw(d,map) {points=map;state=d;last=performance.now();update();return markers},
     select(event,viewer) {
       const i=bar.hit(event.frame,event.inputSource,viewer)
       if (i===4 || i===5) {

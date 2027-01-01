@@ -11,7 +11,7 @@ import time
 
 from control_interfaces.srv import SetControlMode
 from mission_interfaces.msg import TransitConfig
-from mission_interfaces.srv import ListTasks, SetTransitMode, SetTransitParameter, StartTask, StopTask
+from mission_interfaces.srv import GetTaskWaypoints, ListTasks, SetTransitMode, SetTransitParameter, StartTask, StopTask
 from std_msgs.msg import String
 
 
@@ -19,7 +19,20 @@ FIELDS = ('reference_speed', 'position_gain', 'yaw_gain', 'lookahead')
 
 
 class Mission:
-    def __init__(self, node, feed):
+    def __init__(self, node, feed, sim=False):
+        self.joy_enabled = None
+        if sim:
+            from sensor_msgs.msg import Joy
+            pub = node.create_publisher(Joy, '/joy', 1)
+            self.joy_enabled = True
+
+            def heartbeat():
+                if self.joy_enabled:
+                    joy = Joy(axes=[0.0]*8, buttons=[0]*11)
+                    joy.header.stamp = node.get_clock().now().to_msg()
+                    pub.publish(joy)
+
+            node.create_timer(.05, heartbeat)
         self.feed = feed
         self.lock = threading.Lock()
         self.keyboard = threading.Lock()
@@ -29,6 +42,7 @@ class Mission:
         self.clients = {kind: node.create_client(kind, topic) for kind, topic in (
             (SetTransitMode, '/mission/set_transit_mode'),
             (SetTransitParameter, '/mission/set_transit_parameter'),
+            (GetTaskWaypoints, '/mission/get_task_waypoints'),
             (ListTasks, '/mission/list_tasks'), (StartTask, '/mission/start_task'),
             (StopTask, '/mission/stop_task'), (SetControlMode, '/control/set_mode'))}
         node.create_subscription(TransitConfig, '/mission/transit_config', self.transit, 1)
@@ -112,6 +126,14 @@ class Mission:
     def command(self, request):
         if request.get('action') in ('keyboard', 'dismiss'):
             return self.ground_input(request)
+        if request.get('action') == 'preview':
+            task = request.get('task')
+            if not isinstance(task, str) or not 0 < len(task) <= 128:
+                raise ValueError('タスクを選び直してください')
+            result = self.call(GetTaskWaypoints, task_id=task)
+            if result.error:
+                raise ValueError(result.error)
+            return dict(points=list(zip(result.ids, result.latitudes, result.longitudes)))
         if not self.lock.acquire(False):
             raise ValueError('送信処理中')
         try:
@@ -123,6 +145,11 @@ class Mission:
         action = request['action']
         task = request.get('task')
         mission = self.feed.snapshot().get('mission', {})
+        if action == 'joy':
+            if self.joy_enabled is None or type(request.get('enabled')) is not bool:
+                raise ValueError('SIM 専用')
+            self.joy_enabled = request['enabled']
+            return dict(accepted=True, message='/joy ON' if self.joy_enabled else '/joy OFF')
         if action in ('se2', 'pp', 'mppi', 'tune'):
             if mission.get('state') != 0 or self.pending == self.feed.execution_count:
                 raise ValueError('IDLEで切り替えてください')

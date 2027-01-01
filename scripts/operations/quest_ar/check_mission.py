@@ -11,7 +11,7 @@ for key in ('ROS_STATIC_PEERS','CYCLONEDDS_URI','ROS_LOCALHOST_ONLY'):
 
 import rclpy
 from mission_interfaces.msg import TaskInfo
-from mission import SetTransitParameter, TransitConfig, SetTransitMode, Mission, ListTasks, StartTask, StopTask, SetControlMode, String
+from mission import GetTaskWaypoints, SetTransitParameter, TransitConfig, SetTransitMode, Mission, ListTasks, StartTask, StopTask, SetControlMode, String
 from server import Feed
 
 rclpy.init()
@@ -23,7 +23,9 @@ calls = []
 
 def handle(req,res):
     calls.append(req)
-    if isinstance(req,ListTasks.Request):
+    if isinstance(req, GetTaskWaypoints.Request):
+        res.ids, res.latitudes, res.longitudes = ['5'], [63.4], [10.4]
+    elif isinstance(req,ListTasks.Request):
         res.tasks = [TaskInfo(task_id='test',supports_auto_mode=True),
                      TaskInfo(task_id='off',availability=3,supports_auto_mode=True)]
     elif isinstance(req, (SetTransitMode.Request, SetTransitParameter.Request)):
@@ -53,6 +55,8 @@ try:
     prepare = dict(action='prepare',task='test')
     reject(**prepare)
     reject("pp")
+    reject("joy", enabled=False)
+    assert bridge.command(dict(action='preview', task='test'))['points'] == [('5', 63.4, 10.4)]
     feed.put('mission',dict(state=0,execution=''))
     feed.put('control',dict(stop=False,blocked=False,mode=0))
     bridge.requirements(String(data='{"preparation_permitted":true}'))

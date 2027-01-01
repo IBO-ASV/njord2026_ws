@@ -1,0 +1,6 @@
+string task_id
+---
+string[] ids
+float64[] latitudes
+float64[] longitudes
+string error

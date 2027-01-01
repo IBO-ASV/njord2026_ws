@@ -35,9 +35,10 @@ label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:
 </div>
 <label style="color:#64defe"><input type="checkbox" id="cloud" checked><span id="cloudName">Livox 点群</span></label>
 <details><summary>位置合わせ・表示設定</summary><div>
+<label><input type="checkbox" id="basemap" checked>背景地図（OpenStreetMap）</label>
 <label><input type="checkbox" id="hud" checked>追従パネル</label>
 <label>パネル距離<input id="distance" type="range" min="0.88" max="1.98" step="0.1" value="1.18"><output id="meters" for="distance">1.18 m</output></label>
-<select id="range" aria-label="俯瞰図の半径"><option value="15">15 m</option><option value="30" selected>30 m</option><option value="100">100 m</option></select>
+<select id="range" aria-label="俯瞰図の半径"><option value="0" selected>全航路</option><option value="15">15 m</option><option value="30">30 m</option><option value="100">100 m</option></select>
 <label style="color:#c3afff" id="mapControl" hidden><input type="checkbox" id="survey" checked>固定地図</label>
 <label><input type="checkbox" id="model" checked>船体 URDF</label>
 <label><input type="checkbox" id="walk">左スティックで仮想移動（実寸のみ）</label>

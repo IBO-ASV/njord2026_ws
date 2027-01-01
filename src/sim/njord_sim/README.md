@@ -453,6 +453,23 @@ scripts/simulation/run_quest_sim.sh --viewer 192.168.1.5
 
 AGX が MMG、センサー模擬、Nav2、Mission Manager、推力制御を実行します。Ground PC は Web サーバーと数値入力を担当し、Quest は WebXR で表示します。Ground PC の画面を閉じても AGX のタスクは継続します。終了時は Mission Control で停止し、両端のプロセスを Ctrl+C で終了してください。
 
+### 実ネットワークと /joy 断を試す
+
+Ground 側の起動コマンドに `--network` を追加すると、実際の Ground と AGX の間で ROS 2 の双方向通信を測定します。既定では監視を起動しません。
+
+```bash
+scripts/simulation/run_quest_sim.sh --viewer 192.168.1.5 --network
+```
+
+Ground の `tools/ros2_shell_monitor` サブモジュールと AGX への SSH BatchMode 接続が必要です。SSH の宛先は `NJORD_AGX_SSH`（既定値 `ibo@ibo-agx-orin`）で変更できます。AGX には ROS 2 Jazzy と Cyclone DDS が必要です。NETWORK の HTTPS 応答時間は Quest から Ground への要求処理を含みます。ROS 2 の計測値は Ground と AGX 間の値で、X50 や BE25 の個別の通過状況は判定できません。
+
+1. harbor の Mission Control で `/joy ON` と手動待機の黄点灯を確認します。Ground サーバーが中立の Joy を 20 Hz で送信します。Quest を閉じても送信は続きます。
+2. `/joy ON` を押して OFF にします。AGX が 1 秒を超えて受信できないと、赤点滅、`/joy 未受信`、AUTO 開始不可になります。同じドメインで別の Joy 送信元が動いている場合は受信が続きます。
+3. ON に戻して「一覧更新」で Task 1 を選び、マーカーを確認します。「AUTO開始」→「AUTO確定」で緑点灯を確認し、再度 OFF にすると自律出力が止まります。風や波による移動は続きます。
+4. 出力が止まってもタスクが RUNNING のまま残り、受信復帰時に再開する可能性があります。「停止→手動」で IDLE を確認してから ON に戻してください。
+
+この試験は harbor の driver_heartbeat による抑止を確認するものです。実艇の設定や物理ジョイスティックは変更しません。
+
 ### 外力とタスク
 
 起動時は MANUAL / IDLE です。外力は待機中にも作用し、停止後も船体位置と速度を引き継ぎます。起動スクリプトの初期値は風速 1.5 m/s、波の力の振幅 2 N、周期 3 秒です。無風・波なしの比較には `wind_speed_mps:=0.0 wave_force_n:=0.0` を付けます。設定例を以下に示します。

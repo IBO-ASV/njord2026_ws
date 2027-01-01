@@ -35,6 +35,13 @@ with subprocess.Popen([launcher, '--local'], stdout=subprocess.PIPE, text=True) 
                       and d.get('tracker') and d.get('mission', {}).get('state') == 0)
         assert ready['harbor']['walls'] and ready['harbor']['buoys']
         assert {'task1', 'task3_1', 'task4'} <= {t['id'] for t in call('list')['tasks']}
+        assert call('preview', task='task1')['points'][0][0] == '1.1'
+        assert call('joy', enabled=False)['accepted']
+        until(lambda d: not d.get('preparation') and '/joy' in d.get('lamp', {}).get('reason', '')
+              and d['lamp']['blink'] and d.get('red'))
+        assert 'error' in call('prepare', task='task1')
+        assert call('joy', enabled=True)['accepted']
+        until(lambda d: d.get('preparation') and d.get('yellow'))
         for task, mode in [('task1', 'mppi'), ('task3_1', 'pp')]:
             assert call(mode)['accepted']
             config = until(lambda d: d['tracker']['mode'] == mode)['tracker']

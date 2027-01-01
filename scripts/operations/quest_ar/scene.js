@@ -223,9 +223,48 @@ badge.scale.set(3,.75,1)
 world.add(badge)
 const center = new T.Vector3()
 let data = {}, last = 0, place = false
+const pins=new T.Group()
+world.add(pins)
+const peg=new T.CylinderGeometry(.065,.065,1.2,10)
+const purple=new T.MeshBasicMaterial({color:0xbc92ff})
+function drawPins(points){
+  while(pins.children.length>points.length) {
+    const pin=pins.children.at(-1), label=pin.children[0]
+    pins.remove(pin)
+    label.material.map.dispose()
+    label.material.dispose()
+  }
+  points.forEach(([x,y,z,id],i)=>{
+    let pin=pins.children[i]
+    if(!pin){
+      pin=new T.Mesh(peg,purple)
+      const canvas=document.createElement('canvas')
+      canvas.width=256;canvas.height=96
+      const map=new T.CanvasTexture(canvas)
+      map.colorSpace=T.SRGBColorSpace
+      const label=new T.Sprite(new T.SpriteMaterial({map,transparent:true,depthWrite:false}))
+      label.position.y=.76
+      pin.add(label)
+      pins.add(pin)
+    }
+    pin.position.copy(xyz([x,y,z+.6]))
+    const label=pin.children[0]
+    const w=Math.min(3,Math.max(.85,Math.hypot(x-data.boat[0],y-data.boat[1])*.085))
+    label.scale.set(w,w*.375,1)
+    if(pin.name!==id){
+      pin.name=id
+      const map=label.material.map,c=map.image.getContext('2d')
+      c.fillStyle='#432470';c.fillRect(0,0,256,96)
+      c.strokeStyle='#dcbeff';c.lineWidth=7;c.strokeRect(3,3,250,90)
+      c.textAlign='center';c.font='bold 60px system-ui';c.fillStyle='#fff'
+      c.fillText(id,128,70,230)
+      map.needsUpdate=true
+    }
+  })
+}
 function draw(d) {
-  hud.draw(d,mapPoints)
   data = d
+  drawPins(hud.draw(d,mapPoints))
   if (d.demo && !last) $('walk').checked=true
   mapFrame.visible=!!(d.survey || d.mapTF)
   odom.visible=!d.survey || !!d.match

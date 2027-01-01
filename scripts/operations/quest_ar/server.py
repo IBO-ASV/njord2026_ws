@@ -194,6 +194,12 @@ def subscribe(feed, survey=None, sim=False):
 
     if sim:
         from nav_msgs.msg import Path as NavPath, Odometry
+        from std_msgs.msg import Bool
+        from status_lights.msg import AlertLampCommand
+        for color in ('red', 'yellow', 'green'):
+            listen(Bool, '/'+color, lambda m, name=color: feed.put(name, m.data))
+        listen(AlertLampCommand, '/alert_lamp/command', lambda m: feed.put(
+            'lamp', dict(reason=m.reason, blink=m.pattern == m.PATTERN_BLINK, period=m.period)))
 
         def path(name, msg):
             if msg.header.frame_id in ('map', 'odom'):
@@ -442,7 +448,7 @@ def main():
             node, listener = subscribe(feed, survey, args.sim_vr)
             if args.mission_control or args.sim_vr:
                 from mission import Mission
-                server.commands = Mission(node,feed)
+                server.commands = Mission(node,feed,args.sim_vr)
         server.survey = lambda: survey.preview if survey else []
         server.reseed = None
         if survey:
@@ -478,7 +484,7 @@ def main():
                     data['plan'] = task2_path
                 else:
                     data.pop('opponent', None)
-                return dict(data, harbor=harbor)
+                return dict(data, harbor=harbor, joyEnabled=server.commands.joy_enabled)
 
             server.snapshot = sim_snapshot
         server.splats = survey.splats if survey else b''

@@ -13,6 +13,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TaskInfo.msg"
   "srv/GetMissionStatus.srv"
   "srv/ListTasks.srv"
+  "srv/GetTaskWaypoints.srv"
   "srv/StartTask.srv"
   "srv/StopTask.srv"
   DEPENDENCIES action_msgs builtin_interfaces

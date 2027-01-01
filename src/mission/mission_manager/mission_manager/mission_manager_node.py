@@ -34,7 +34,7 @@ from control_interfaces.msg import ControlState
 from mission_interfaces.msg import MissionStatus, TaskInfo, TransitConfig
 from runtime_interfaces.msg import Nav2RuntimeStatus
 from control_interfaces.srv import SetControlMode
-from mission_interfaces.srv import GetMissionStatus, ListTasks, SetTransitMode, SetTransitParameter, StartTask, StopTask
+from mission_interfaces.srv import GetMissionStatus, GetTaskWaypoints, ListTasks, SetTransitMode, SetTransitParameter, StartTask, StopTask
 
 from .docking_reference import docking_reference
 from .executors import (
@@ -383,6 +383,7 @@ class MissionManager(Node):
         )
         self._start_srv = self.create_service(StartTask, "/mission/start_task", self._on_start)
         self._stop_srv = self.create_service(StopTask, "/mission/stop_task", self._on_stop)
+        self.create_service(GetTaskWaypoints, "/mission/get_task_waypoints", self._preview_waypoints)
         self._list_srv = self.create_service(ListTasks, "/mission/list_tasks", self._on_list)
         self._status_srv = self.create_service(GetMissionStatus, "/mission/get_status", self._on_status)
         self._set_mode_client = self.create_client(SetControlMode, "/control/set_mode")
@@ -511,6 +512,27 @@ class MissionManager(Node):
             )
         response.accepted = accepted
         response.message = message
+        return response
+
+    def _preview_waypoints(self, request, response):
+        task = self._registry.get(request.task_id)
+        if not task or not task.route:
+            response.error = "固定 waypoint なし"
+            return response
+        if self.get_parameter("waypoint_transform_enabled").value:
+            response.error = "変換前の waypoint は非表示"
+            return response
+        try:
+            points = self._load_route(task).waypoints
+        except (RegistryError, OSError, ValueError):
+            response.error = "航路の読み込みに失敗"
+            return response
+        if not points or any(w.latitude is None or w.longitude is None for w in points):
+            response.error = "緯度・経度のない航路"
+            return response
+        response.ids = [w.waypoint_id for w in points]
+        response.latitudes = [float(w.latitude) for w in points]
+        response.longitudes = [float(w.longitude) for w in points]
         return response
 
     def _on_list(self, _request, response):

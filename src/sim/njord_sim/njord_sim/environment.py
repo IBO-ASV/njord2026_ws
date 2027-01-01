@@ -22,7 +22,7 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from robot_localization.srv import FromLL
-from sensor_msgs.msg import Imu, LaserScan, NavSatFix, PointCloud2
+from sensor_msgs.msg import Imu, Joy, LaserScan, NavSatFix, PointCloud2
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Bool, Float32, Header, UInt8
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
@@ -53,7 +53,12 @@ def quaternion(yaw):
 class Environment(Node):
     def __init__(self):
         super().__init__("njord_sim_environment")
-        self.s = scenario(self.declare_parameter("task", "task1").value)
+        task = self.declare_parameter("task", "task1").value
+        self.s = scenario(task)
+        self.require_joy = task == "harbor"
+        self.last_joy = None
+        if self.require_joy:
+            self.create_subscription(Joy, "/joy", self.on_joy, 1)
         self.harbor_task2 = self.declare_parameter("with_task2", False).value
         self.task2_pipeline = self.s.task.task_id == "task2" or self.harbor_task2
         self.noise = self.declare_parameter("noise", False).value
@@ -228,6 +233,9 @@ class Environment(Node):
                         self.lifecycle_states.pop(name, None)
 
                 future.add_done_callback(done)
+
+    def on_joy(self, _message):
+        self.last_joy = time.monotonic()
 
     def on_enabled(self, message):
         if message.data and self.mission_start is None:
@@ -518,6 +526,15 @@ class Environment(Node):
             HealthSignal(name=n, state=1, message="SIMULATED", stamp=stamp)
             for n in ("ground_station_heartbeat", "local_odometry", "gnss")
         ]
+        if self.require_joy:
+            age = time.monotonic() - self.last_joy if self.last_joy is not None else None
+            fresh = age is not None and age <= 1.0
+            health.signals.append(HealthSignal(
+                name="driver_heartbeat", state=HealthSignal.OK if fresh else HealthSignal.STALE,
+                age_sec=age or 0.0, message="/joy OK" if fresh else "/joy 未受信", stamp=stamp))
+            if not fresh:
+                health.summary_state = HealthState.ERROR
+                health.message = "/joy 未受信"
         self.health.publish(health)
         self.battery.publish(Float32(data=80.0))
         self.ground_speed.publish(Float32(data=math.hypot(self.u, self.v)))

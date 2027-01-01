@@ -24,6 +24,16 @@ Three.js は Ground PC から配信するため、現地で CDN への接続は�
 | 右上 | 前方 `/ground_video/image/compressed`、後方 `/ground_video/back_cam_jpeg/compressed` または `/ground_video/back_cam/image_raw` を約5 Hzで更新します。1秒以上新しい画像がなければ未受信と表示します。 |
 | 右下 | NAV / XY。俯瞰図に base_link の X・Y（m）と Yaw（度）を表示します。保存地図への照合または ROS の map 変換が有効な場合は map 基準、変換がない場合は odom 基準と明記します。LAT・LON（有効な GNSS 測位）、HDG（GNSS コンパスの北基準方位）、BAT（電池残量）。入力のない項目は「—」です。 |
 
+### タスク開始前に航路を確認する
+
+VR と、`--mission-control` を有効にした MR で使えます。Ground と Mission Manager 側で `mission_interfaces` を、Mission Manager 側で `mission_manager` も再ビルドし、更新した環境を読み込んで起動してください。
+
+1. Mission Control の「一覧更新」を押し、◀ / ▶ でタスクを選びます。選択だけで `/mission/get_task_waypoints` から航路を取得し、空間内に紫の番号付きマーカーを表示します。AUTO 開始は不要です。
+2. NAV / XY の紫の破線は選択した waypoint 列、緑の線は計画経路、オレンジの線は実航跡です。実行中に選択を変えても実行タスクは変わりません。「全航路」は艇を中心に半径 30〜500 m で自動調整します。
+3. 有効な船体位置、GNSS と HDG がそろうと、北を上にして OpenStreetMap に重ねます。座標は現在の測位と方位からの近似で、誤差や揺れが生じます。固定航路がない場合と waypoint 変換が有効な場合はマーカーを表示しません。
+
+背景地図はブラウザから tile.openstreetmap.org に該当地域のタイルを要求するため、表示地域が外部に伝わります。オフライン時や「背景地図」を外した場合も航路とグリッドは表示できます。
+
 ### 通常航行の追従方式と設定を変更する
 
 次節の手順で Mission Control を有効にします。方式の切り替えと設定の変更は IDLE 中だけ可能です。Task 1・3・4 の通常航行で設定を共有します。Task 2 の MPPI と着桟時の DockingSE2 は対象外です。
