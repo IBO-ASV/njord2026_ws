@@ -44,7 +44,7 @@ def generate_launch_description():
         'enable_back_cam': str(Path('/dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._Adesso_CyberTrack_H7_SN0001-video-index0').exists()).lower(),
         'enable_back_cam_jpeg_ground_video': 'true', 'enable_nav2': 'false',
         'enable_critical_link': 'true',
-        'ground_video_host': 'osw-Stealth-14-AI-Studio-A1VGG.local',
+        'ground_video_host': EnvironmentVariable('NJORD_GROUND_ADDRESS', default_value='192.168.1.1'),
         'camera_resolution':'VGA', 'camera_fps':'15',
         'enable_gpu_perception': PythonExpression(["'true' if '",cfg('task'),"' == 'task1' else 'false'"]),
     }
@@ -52,7 +52,10 @@ def generate_launch_description():
         'enable_um982', 'enable_um982_rtk', 'um982_port', 'bms_serial_port', 'enable_thruster', 'enable_bms',
         'enable_alert_lamp', 'enable_sbus', 'enable_back_cam', 'enable_nav2', 'use_sim_time',
         'thruster_use_velocity_feedback')}
-    core_args.update({'heartbeat_role': 'agx', 'enable_zenoh_bridge': 'false', 'enable_critical_link': 'false',
+    core_args.update({'tri_sensor_mount': cfg('tri_sensor_mount'),
+                      'map_projection_service': PythonExpression([
+                          "'/localization/map/fromLL' if '", cfg('enable_glim'), "' == 'true' else '/fromLL'"]),
+                      'heartbeat_role': 'agx', 'enable_zenoh_bridge': 'false', 'enable_critical_link': 'false',
                       'ntrip_server': '127.0.0.1',
                       'enable_back_cam_ground_video': 'false',
                       'enable_back_cam_jpeg_ground_video': cfg('enable_back_cam_jpeg_ground_video'),
@@ -68,6 +71,8 @@ def generate_launch_description():
         SetEnvironmentVariable("CYCLONEDDS_URI", EnvironmentVariable("CYCLONEDDS_URI", default_value=PathJoinSubstitution([FindPackageShare("robot"), "config", "cyclonedds_agx.xml"]))),
         SetEnvironmentVariable("ROS_AUTOMATIC_DISCOVERY_RANGE", "SUBNET"),
         SetEnvironmentVariable('ROS_DOMAIN_ID', '126'),
+        DeclareLaunchArgument('tri_sensor_mount', default_value='false', choices=['true','false']),
+        DeclareLaunchArgument('pool_map_directory', default_value=''),
         *[DeclareLaunchArgument(key, default_value=value) for key,value in defaults.items()],
         include('robot', 'ntrip_corrections.launch.py', {
             'ntrip_upstream_host': cfg('ntrip_upstream_host'),
@@ -92,13 +97,14 @@ def generate_launch_description():
             'foxglove_address': cfg('foxglove_address'), 'foxglove_port': cfg('foxglove_port'),
         }, IfCondition(cfg('enable_foxglove_bridge'))),
         Node(package='robot', executable='agx_rosbag_record_manager', name='agx_rosbag_record_manager', output='screen'),
-        include('robot','onboard_localization.launch.py',{'use_sim_time':cfg('use_sim_time'),'glim_acc_scale':cfg('glim_acc_scale'),'enable_gnss_map':cfg('enable_um982')},IfCondition(cfg('enable_glim'))),
+        include('robot','onboard_localization.launch.py',{'use_sim_time':cfg('use_sim_time'),'glim_acc_scale':cfg('glim_acc_scale'),'enable_gnss_map':cfg('enable_um982'),
+            'tri_sensor_mount':cfg('tri_sensor_mount'),'pool_map_directory':cfg('pool_map_directory')},IfCondition(cfg('enable_glim'))),
         include('robot','onboard_perception.launch.py',{'task':cfg('task'),'use_sim_time':cfg('use_sim_time'),'start_planner':cfg('enable_nav2')},IfCondition(cfg('enable_task_perception'))),
         include('robot', 'lidar.launch.py', {'lidar_model': cfg('lidar_model'), 'lidar_config_role': 'agx', 'enable_glim': 'false'}, IfCondition(cfg('enable_lidar'))),
         include('zed2i_driver', 'zed2i.launch.py', {
             'mode': 'sdk', 'enable_gpu_perception': cfg('enable_gpu_perception'),
             'params_file':PathJoinSubstitution([FindPackageShare('robot'),'config','zed2i_agx.yaml']),
-            'engine_path': PathJoinSubstitution([FindPackageShare('robot'),'config','yolo_model','best.engine']),
+            'engine_path': PathJoinSubstitution([FindPackageShare('robot'),'config','yolo_model','best.trt11-agx-orin.fast.engine']),
             'enable_ground_video': 'true', 'ground_video_host': cfg('ground_video_host'),
             'ground_video_port': '5600', 'framerate': cfg('camera_fps'),
             'camera_resolution':cfg('camera_resolution'), 'ground_video_draw_detections':'true',

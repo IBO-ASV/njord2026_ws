@@ -25,6 +25,7 @@ setup(
     tests_require=["pytest"],
     entry_points={
         "console_scripts": [
+            "yaw_autotuner = motion_supervisor.yaw_autotuner:main",
             "mode_manager = motion_supervisor.mode_manager_node:main",
             "safety_supervisor = motion_supervisor.safety_supervisor_node:main",
             "command_arbiter = motion_supervisor.command_arbiter_node:main",

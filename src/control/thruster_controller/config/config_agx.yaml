@@ -119,7 +119,7 @@ thruster_controller_node:
       ids: ["RR", "RL", "FR", "FL"]
       links: ["thruster_RR", "thruster_RL", "thruster_FR", "thruster_FL"]
       angle_rad: [2.356194, -2.356194, 0.785398, -0.785398]
-      reverse: [true, false, false, true]
+      reverse: [true, true, false, false]
       # T200 @16 V: 5.24504/4.06948 kgf forward/reverse; common limit rounded down.
       max_thrust: [39.90, 39.90, 39.90, 39.90]
 

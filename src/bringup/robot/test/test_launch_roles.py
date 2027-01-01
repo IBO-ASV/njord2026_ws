@@ -532,7 +532,13 @@ def test_localization_launch_uses_the_canonical_fixed_navsat_datum():
     navsat = source.split("\n    navsat_transform_node = Node(", 1)[1].split("diagnostics_launch", 1)[0]
     assert 'get_package_share_directory("mission_manager")' in source
     assert '"wait_for_datum": True' in navsat
-    assert 'home_datum["latitude"], home_datum["longitude"], home_datum["yaw"]' in navsat
+    assert '"use_local_cartesian": True' in navsat
+    assert 'home_datum["latitude"], home_datum["longitude"], 0.0' in navsat
+    onboard = _read_launch_source("onboard_localization.launch.py")
+    assert 'get_package_share_directory("mission_manager")' in onboard
+    assert '"datum": [home["latitude"], home["longitude"], 0.0]' in onboard
+    assert "name='navsat_map',parameters=[map_projection]" in onboard
+    assert "name='navsat_routes_odom',parameters=[route_projection]" in onboard
 
 
 def test_camera_frames_match_measured_mounting_geometry():
@@ -749,7 +755,9 @@ def test_bringups_start_role_owned_health_monitors():
     assert '"aggregates"' in heartbeat_source
     assert '"heartbeat_monitor_zed2i"' in heartbeat_source
     assert '"heartbeat_monitor_lidar"' in heartbeat_source
-    assert "heartbeat_monitor_" not in minipc_source
+    assert "heartbeat_monitor_zed2i" not in minipc_source
+    assert "heartbeat_monitor_lidar" not in minipc_source
+    assert "\"heartbeat_monitor_autonomy\": run_autonomy_supervisor" in minipc_source
     assert "enable_heartbeats" not in minipc_source
 
 
@@ -868,7 +876,7 @@ def test_zenoh_defaults_and_agx_critical_link_use_their_configured_networks():
 
     agx = (root / "src" / "bringup" / "robot" / "launch" / "agx_bringup.launch.py").read_text()
     assert "'sensor_lan|192.168.1.5|45100'" in agx
-    assert "'ground_video_host': 'osw-Stealth-14-AI-Studio-A1VGG.local'" in agx
+    assert "'ground_video_host': EnvironmentVariable('NJORD_GROUND_ADDRESS', default_value='192.168.1.1')" in agx
 
 
 def test_ground_zenoh_bridge_can_request_mission_manager_tasks():
@@ -1071,3 +1079,39 @@ def test_zenoh_routes_the_low_rate_annotated_yolo_preview_to_minipc():
 
     assert topic in jetson.split("publishers:", 1)[1].split("subscribers:", 1)[0]
     assert topic in minipc.split("subscribers:", 1)[1]
+
+@pytest.mark.parametrize("enabled", ["True", "False"])
+def test_autonomy_monitor_follows_supervisor(enabled, monkeypatch):
+    from launch import LaunchContext
+
+    launch = _load_launch_module("heartbeat.launch.py")
+    context = LaunchContext()
+    context.launch_configurations.update(role="minipc", inventory_name="", heartbeat_monitor_zed2i="true",
+                                        heartbeat_monitor_lidar="true", heartbeat_monitor_autonomy=enabled)
+    monkeypatch.setattr(launch, "_monitor", lambda role, name, *args: name)
+    nodes = launch._launch_setup(context)
+    assert ("autonomy_heartbeat" in nodes) == (enabled == "True")
+    assert "ground_station_heartbeat" in nodes
+
+
+def test_task1_omni_controller_and_smoother_agree_on_lateral_motion():
+    path = Path(_THIS_DIR).parent / 'config/nav2_params_jazzy.yaml'
+    config = yaml.safe_load(path.read_text())
+    planner = config['controller_server']['ros__parameters']['FollowPath']
+    smoother = config['velocity_smoother']['ros__parameters']
+    assert planner['plugin'] == 'dwb_core::DWBLocalPlanner'
+    assert planner['min_vel_y'] == -0.5 and planner['max_vel_y'] == 0.5
+    assert planner['max_speed_xy'] == 0.5
+    assert smoother['min_velocity'][1] <= planner['min_vel_y']
+    assert smoother['max_velocity'][1] >= planner['max_vel_y']
+    assert smoother['max_accel'][:2] == [1.0, 1.0]
+    assert smoother['max_decel'][:2] == [-2.0, -2.0]
+
+
+def test_agx_vessel_preserves_polarity_and_force_limits():
+    path = Path(_THIS_DIR).parents[2] / 'control/thruster_controller/config/config_agx.yaml'
+    params = yaml.safe_load(path.read_text())['thruster_controller_node']['ros__parameters']
+    assert params['thrusters']['ids'] == ['RR', 'RL', 'FR', 'FL']
+    assert params['thrusters']['reverse'] == [True, True, False, False]
+    assert params['thrusters']['max_thrust'] == [39.90] * 4
+    assert params['control']['stop_on_feedback_timeout']

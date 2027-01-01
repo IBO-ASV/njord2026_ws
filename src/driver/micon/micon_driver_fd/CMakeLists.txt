@@ -50,6 +50,7 @@ install(TARGETS serial_writer_lib serial_writer thruster_serial bms_serial_reade
 )
 
 install(DIRECTORY include/ DESTINATION include)
+install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
@@ -66,6 +67,21 @@ if(BUILD_TESTING)
   ament_add_gtest(test_serial_writer test/test_serial_writer.cpp)
   target_link_libraries(test_serial_writer serial_writer_lib bms_serial_reader_lib util)
   ament_target_dependencies(test_serial_writer rclcpp geometry_msgs std_msgs)
+
+  ament_add_gtest(test_omni_firmware_protocol test/test_omni_firmware_protocol.cpp)
+  target_include_directories(test_omni_firmware_protocol PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/arduino_mock
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../firmware/omni_md10c3)
+  target_link_libraries(test_omni_firmware_protocol serial_writer_lib util)
+  ament_target_dependencies(test_omni_firmware_protocol rclcpp geometry_msgs std_msgs)
+
+  ament_add_gtest(test_omni_firmware_safety test/test_omni_firmware_safety.cpp)
+  target_include_directories(test_omni_firmware_safety PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../firmware/omni_md10c3)
 endif()
+
+ament_export_libraries(serial_writer_lib)
+ament_export_include_directories(include)
+ament_export_dependencies(rclcpp geometry_msgs std_msgs)
 
 ament_package()

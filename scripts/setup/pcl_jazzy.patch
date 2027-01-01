@@ -1,0 +1,12 @@
+diff --git a/camera_lidar_fusion/src/pointcloud_colorizer_node.cpp b/camera_lidar_fusion/src/pointcloud_colorizer_node.cpp
+index 54b2193..d492090 100644
+--- a/camera_lidar_fusion/src/pointcloud_colorizer_node.cpp
++++ b/camera_lidar_fusion/src/pointcloud_colorizer_node.cpp
+@@ -26,3 +26,7 @@
+
++#if __has_include(<cv_bridge/cv_bridge.hpp>)
++#include <cv_bridge/cv_bridge.hpp>
++#else
+ #include <cv_bridge/cv_bridge.h>
++#endif
+ #include <opencv2/opencv.hpp>

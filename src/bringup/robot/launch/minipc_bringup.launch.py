@@ -10,6 +10,7 @@ mode live on the Jetson side (jetson_bringup.launch.py) and must not be
 duplicated here.
 """
 
+import importlib.util
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -19,6 +20,7 @@ from launch.actions import (
     ExecuteProcess,
     GroupAction,
     IncludeLaunchDescription,
+    OpaqueFunction,
     TimerAction,
 )
 from launch.conditions import IfCondition, UnlessCondition
@@ -26,6 +28,16 @@ from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+
+
+_PROFILE_GUARD_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "thruster_profile_guard.py"
+)
+_PROFILE_GUARD_SPEC = importlib.util.spec_from_file_location(
+    "robot_thruster_profile_guard", _PROFILE_GUARD_PATH
+)
+_PROFILE_GUARD = importlib.util.module_from_spec(_PROFILE_GUARD_SPEC)
+_PROFILE_GUARD_SPEC.loader.exec_module(_PROFILE_GUARD)
 
 
 def include_launch(package_name, path_parts, condition, launch_arguments=None):
@@ -46,12 +58,30 @@ def include_launch(package_name, path_parts, condition, launch_arguments=None):
     )
 
 
+def validate_thruster_profile_action(context):
+    """Reject a partial three-wheel profile before either actuator node starts."""
+    _PROFILE_GUARD.validate_thruster_profile_combination(
+        LaunchConfiguration("enable_thruster").perform(context),
+        LaunchConfiguration("thruster_config_file").perform(context),
+        LaunchConfiguration("thruster_robot_description_file").perform(context),
+        LaunchConfiguration("thruster_serial_config_file").perform(context),
+    )
+    return []
+
+
 def generate_launch_description():
     default_thruster_config = os.path.join(
         get_package_share_directory("thruster_controller"), "config", "config.yaml"
     )
     default_thruster_urdf = os.path.join(
         get_package_share_directory("robot"), "urdf", "robot.urdf_modified.urdf"
+    )
+    # Keep the established four-ESC watercraft protocol as the default.  A
+    # separate file is required to opt in to the incompatible MD10C 3-wheel
+    # packet format, so a wheel-base launch cannot silently drive the vessel
+    # firmware with a different message type.
+    default_thruster_serial_config = os.path.join(
+        get_package_share_directory("micon_driver_fd"), "config", "esc4_force.yaml"
     )
 
     serial_port = LaunchConfiguration("serial_port")
@@ -121,6 +151,7 @@ def generate_launch_description():
     thruster_config_file = LaunchConfiguration("thruster_config_file")
     thruster_robot_description_file = LaunchConfiguration("thruster_robot_description_file")
     thruster_use_velocity_feedback = LaunchConfiguration("thruster_use_velocity_feedback")
+    thruster_serial_config_file = LaunchConfiguration("thruster_serial_config_file")
 
     # robot_state_publisher and base_link->um982_link static TF are started by
     # localization.launch.py. Do not start them again here.
@@ -280,6 +311,8 @@ def generate_launch_description():
         {
             "active_nav2_profile": active_nav2_profile,
             "ground_link_return_monitor_log_level": ground_link_return_monitor_log_level,
+            "heading_topic": LaunchConfiguration("heading_topic"),
+            "map_projection_service": LaunchConfiguration("map_projection_service"),
         },
     )
 
@@ -293,6 +326,7 @@ def generate_launch_description():
             "use_velocity_feedback": thruster_use_velocity_feedback,
         },
     )
+    thruster_profile_guard = OpaqueFunction(function=validate_thruster_profile_action)
 
     thruster_serial = Node(
         package="micon_driver_fd",
@@ -300,6 +334,7 @@ def generate_launch_description():
         name="thruster_serial",
         output="screen",
         parameters=[
+            thruster_serial_config_file,
             {
                 "serial_port": serial_port,
                 "baud": baud,
@@ -341,7 +376,7 @@ def generate_launch_description():
         package="foxglove_logger",
         executable="foxglove_logger_node",
         name="foxglove_logger",
-        parameters=[{"odometry_topic": "/odometry/filtered/local"}],
+        parameters=[{"odometry_topic": "/odometry/filtered/local", "heading_topic": LaunchConfiguration("heading_topic")}],
         # output="screen",
     )
     ground_speed = Node(
@@ -385,7 +420,7 @@ def generate_launch_description():
             # A wall remains if it later leaves the camera field of view;
             # retirement is controlled only by crossing its course plane.
             "latest_per_class_only": True,
-            "true_north_heading_topic": "/sensor/vehicle_gnss/compass/raw",
+            "true_north_heading_topic": LaunchConfiguration("heading_topic"),
             "true_north_confirmations_required": 10,
             "wall_enable_topic": "/task1/cardinal_wall_enable",
             "retire_passed_cardinal_walls_from_base_pose": True,
@@ -519,19 +554,22 @@ def generate_launch_description():
     # The supervisor owns the readiness and liveness signals consumed by the
     # command arbiter and alert lamp.  It can start before Nav2: it reports
     # ready only after the action server and a fresh waypoint plan appear.
+    run_autonomy_supervisor = PythonExpression([
+        "'", enable_autonomy_supervisor, "' == 'true' and '", active_nav2_profile, "' != 'task2'",
+    ])
     autonomy_supervisor = Node(
         package="diagnostic_monitors",
         executable="autonomy_supervisor_node",
         name="autonomy_supervisor",
         output="screen",
-        condition=IfCondition(enable_autonomy_supervisor),
+        condition=IfCondition(run_autonomy_supervisor),
     )
 
     heartbeat_launch = include_launch(
         "robot",
         ["launch", "heartbeat.launch.py"],
         None,
-        {"role": LaunchConfiguration("heartbeat_role")},
+        {"role": LaunchConfiguration("heartbeat_role"), "heartbeat_monitor_autonomy": run_autonomy_supervisor},
     )
 
     networking_launch = include_launch(
@@ -547,6 +585,7 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
+            DeclareLaunchArgument("heading_topic", default_value="/sensor/vehicle_gnss/compass/raw"),
             DeclareLaunchArgument(
                 "serial_port",
                 default_value=(
@@ -704,6 +743,7 @@ def generate_launch_description():
                 default_value="true",
                 description="Start the persistent Mission Manager; it remains IDLE at startup.",
             ),
+            DeclareLaunchArgument("map_projection_service", default_value="/fromLL"),
             DeclareLaunchArgument(
                 "ground_link_return_monitor_log_level",
                 default_value="warn",
@@ -761,6 +801,15 @@ def generate_launch_description():
                 default_value="false",
                 description="Use measured local odometry velocity in thruster control.",
             ),
+            DeclareLaunchArgument(
+                "thruster_serial_config_file",
+                default_value=default_thruster_serial_config,
+                description=(
+                    "Serial command profile YAML. Keep the default esc4_force profile for "
+                    "the watercraft; pass micon_driver_fd/config/omni_md10c3.yaml only "
+                    "with the dedicated three-wheel MD10C firmware."
+                ),
+            ),
             localization_launch,
             um982_launch,
             spatial_driver,
@@ -775,6 +824,7 @@ def generate_launch_description():
             command_arbiter,
             motion_supervisor_launch,
             mission_manager_launch,
+            thruster_profile_guard,
             thruster_launch,
             thruster_serial,
             bms_serial,

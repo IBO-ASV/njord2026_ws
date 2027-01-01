@@ -41,6 +41,7 @@ def include_launch(package_name, path_parts, condition, launch_arguments=None):
 
 
 def generate_launch_description():
+    tri_mount = LaunchConfiguration("tri_sensor_mount", default="false")
     default_thruster_config = os.path.join(
         get_package_share_directory("thruster_controller"), "config", "config_agx.yaml"
     )
@@ -124,6 +125,7 @@ def generate_launch_description():
         IfCondition(enable_localization),
         {
             "enable_glim": "false",
+            "tri_sensor_mount": tri_mount,
             "enable_local_ekf": use_ekf_local,
             "enable_global_ekf": use_ekf_global,
             "enable_navsat_transform": "true",
@@ -139,6 +141,9 @@ def generate_launch_description():
         {
             "uart_or_tcp": um982_protocol,
             "gnss_port": um982_port,
+            "heading_baseline_yaw_rad": PythonExpression([
+                "-1.5707963267948966 if '", tri_mount, "' == 'true' else -0.5404195002705842",
+            ]),
             "rtk_enable": enable_um982_rtk,
             "ntrip_server": LaunchConfiguration("ntrip_server"),
             "ntrip_port": LaunchConfiguration("ntrip_port"),
@@ -274,6 +279,7 @@ def generate_launch_description():
         "robot", ["launch", "mission_stack.launch.py"],
         IfCondition(enable_mission_manager),
         {
+            "map_projection_service": LaunchConfiguration("map_projection_service", default="/fromLL"),
             "active_nav2_profile": active_nav2_profile,
             "ground_link_return_monitor_log_level": ground_link_return_monitor_log_level,
         },

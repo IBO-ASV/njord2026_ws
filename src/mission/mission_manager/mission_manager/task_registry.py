@@ -171,6 +171,11 @@ def _parse_task(
             raise RegistryError(f"non-runnable task {task_id!r} requires a reason")
         return TaskDefinition(task_id, display_name, availability, reason=reason)
     executor = _required_string(raw, "executor", task_id)
+    if executor in ("yaw_tune", "x_tune"):
+        if (task_id != executor or raw.get("control_policy") != "yaw_tune" or "yaw_tune" not in policies
+                or raw.get("frame_id") != "map" or any(k in raw for k in ("nav2_profile", "route", "route_key", "route_package"))):
+            raise RegistryError("yaw_tune requires its own policy, map frame, and no navigation route")
+        return TaskDefinition(task_id, display_name, availability, executor, frame_id="map", control_policy="yaw_tune")
     if executor not in {"dummy", "waypoint_sequence", "staged_docking", "task2_mppi"}:
         raise RegistryError(f"task {task_id!r} references unknown executor {executor!r}")
     route_package = _optional_string(raw, "route_package")

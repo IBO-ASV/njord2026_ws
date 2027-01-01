@@ -44,6 +44,7 @@ from .executors import (
     Task2MppiExecutor,
     WaypointSequenceExecutor,
 )
+from .executors.yaw_tune import YawTuneExecutor
 from .state_machine import MissionState, MissionStateMachine, ResultCode, StartRequest
 from .task_registry import (
     RUNTIME_READINESS_FEATURES,
@@ -221,6 +222,10 @@ class MissionManager(Node):
 
     def __init__(self) -> None:
         super().__init__("mission_manager")
+        self.declare_parameter("pool_final_only", False)
+        self.declare_parameter("pool_round_trip_m", 0.0)
+        self.declare_parameter("yaw_trial_heading_kp", 0.0)
+        self.declare_parameter("yaw_verify_large_angles", False)
         self.declare_parameter("registry_file", "")
         self.declare_parameter("docking_stationary_position_tolerance_m", 0.8)
         self.declare_parameter("docking_stationary_yaw_tolerance_rad", math.radians(10))
@@ -242,6 +247,7 @@ class MissionManager(Node):
         self.declare_parameter("waypoint_transform_scale", 1.0)
         self.declare_parameter("force_runtime_reconfigure", False)
         self.declare_parameter("skip_coordinate_projection", False)
+        self.declare_parameter("map_projection_service", "/fromLL")
         self._lock = threading.RLock()
         self._cb_group = ReentrantCallbackGroup()
         self._machine = MissionStateMachine()
@@ -315,6 +321,10 @@ class MissionManager(Node):
             self, self._plan_pub, self._waypoint_markers_pub
         )
         self._from_ll_client = self.create_client(FromLL, "/fromLL")
+        map_service = self.get_parameter("map_projection_service").value
+        self._map_from_ll_client = (
+            self._from_ll_client if map_service == "/fromLL" else self.create_client(FromLL, map_service)
+        )
         self._task3_goal_checker_client = self.create_client(
             SetParameters, "/controller_server/set_parameters"
         )
@@ -470,6 +480,15 @@ class MissionManager(Node):
             return self._reject_started(decision.execution_id, ResultCode.REJECTED, "task does not support AUTO")
         if request.dry_run and not task.supports_dry_run:
             return self._reject_started(decision.execution_id, ResultCode.REJECTED, "task does not support dry run")
+        if task.executor in ("yaw_tune", "x_tune"):
+            if not request.dry_run and not request.request_auto_mode:
+                return self._reject_started(decision.execution_id, ResultCode.REJECTED, "tuning requires AUTO")
+            if request.dry_run:
+                self._machine.transition(MissionState.CONFIGURING, execution_id=decision.execution_id,
+                                         stage="validate", message="validating tuning task")
+                self._complete(decision.execution_id, ResultCode.SUCCEEDED, "tuning registration validated")
+                return decision
+            return self._finish_configure_route(decision, task, Route("map", (), {}, (), {}), request)
         active_profile = self._active_nav2_profile
         if (not request.dry_run and task.task_id != "return_home" and (
             task.nav2_profile != active_profile
@@ -495,10 +514,10 @@ class MissionManager(Node):
                 f"registry frame {task.frame_id} differs from route frame {route.frame_id}",
             )
         if route.projection_points() and not self.get_parameter("skip_coordinate_projection").value:
-            if not self._from_ll_client.service_is_ready():
+            if not self._projection_client(route.frame_id).service_is_ready():
                 return self._reject_started(
                     decision.execution_id, ResultCode.CONFIGURATION_FAILED,
-                    "map projection service /fromLL is unavailable",
+                    "coordinate projection service is unavailable for " + route.frame_id,
                 )
             self._machine.transition(
                 MissionState.CONFIGURING, execution_id=decision.execution_id,
@@ -544,10 +563,10 @@ class MissionManager(Node):
                     self._reject_started(decision.execution_id, ResultCode.CONFIGURATION_FAILED, str(exc))
                     return
                 if route.projection_points() and not self.get_parameter("skip_coordinate_projection").value:
-                    if not self._from_ll_client.service_is_ready():
+                    if not self._projection_client(route.frame_id).service_is_ready():
                         self._reject_started(
                             decision.execution_id, ResultCode.CONFIGURATION_FAILED,
-                            "map projection service /fromLL is unavailable",
+                            "coordinate projection service is unavailable for " + route.frame_id,
                         )
                         return
                     try:
@@ -709,6 +728,9 @@ class MissionManager(Node):
         self._publish_status()
         return decision
 
+    def _projection_client(self, frame_id: str):
+        return self._map_from_ll_client if frame_id == "map" else self._from_ll_client
+
     def _start_coordinate_projection(
         self, execution_id: str, task: TaskDefinition, route: Route, request: StartRequest
     ) -> None:
@@ -789,7 +811,7 @@ class MissionManager(Node):
         pending["request_serial"] += 1
         request_serial = pending["request_serial"]
         pending["request_started_ns"] = self.get_clock().now().nanoseconds
-        future = self._from_ll_client.call_async(projection_request)
+        future = self._projection_client(pending["route"].frame_id).call_async(projection_request)
         future.add_done_callback(
             lambda result, serial=request_serial: self._finish_coordinate_projection(result, serial)
         )
@@ -868,8 +890,20 @@ class MissionManager(Node):
         self._pending_coordinate_projection = None
         self._machine.transition(MissionState.RUNNING, execution_id=execution_id,
                                  stage="starting", message="starting task executor")
-
-        if task.executor == "waypoint_sequence":
+        if task.executor in ("yaw_tune", "x_tune"):
+            try:
+                executor = YawTuneExecutor(
+                    self.executor, execution_id, self._executor_complete(execution_id),
+                    self.get_parameter("yaw_trial_heading_kp").value,
+                    self.get_parameter("yaw_verify_large_angles").value and task.executor == "yaw_tune",
+                    surge=task.executor == "x_tune",
+                    pool_final_only=self.get_parameter("pool_final_only").value,
+                    pool_round_trip_m=self.get_parameter("pool_round_trip_m").value,
+                )
+            except Exception as exc:
+                self._complete(execution_id, ResultCode.CONFIGURATION_FAILED, str(exc))
+                return
+        elif task.executor == "waypoint_sequence":
             executor = WaypointSequenceExecutor(self._navigation, self._on_waypoint_succeeded)
             executor.start(execution_id, self._active_route, self._feedback_update(execution_id),
                            self._executor_complete(execution_id))
@@ -1134,6 +1168,8 @@ class MissionManager(Node):
     def _complete(self, execution_id: str, code: ResultCode, message: str) -> None:
         if not self._machine.finish(execution_id, code, message):
             return
+        if self._active_task and self._active_task.executor in ("yaw_tune", "x_tune"):
+            self._request_manual_mode(execution_id)
         self._action_results[execution_id] = (code, message)
         self._pending_start = None
         self._pending_coordinate_projection = None
@@ -1180,6 +1216,8 @@ class MissionManager(Node):
 
     def _tick(self) -> None:
         with self._lock:
+            if isinstance(self._active_executor, YawTuneExecutor):
+                self._active_executor.poll()
             self._action_tick.set_result(None)
             self._action_tick = Future()
             snapshot = self._machine.snapshot

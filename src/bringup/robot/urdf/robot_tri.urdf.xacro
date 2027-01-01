@@ -1,0 +1,176 @@
+<?xml version="1.0"?>
+<robot name="njord_asv" xmlns:xacro="http://ros.org/wiki/xacro">
+
+  <xacro:property name="base_width" value="1.0" />
+  <xacro:property name="base_length" value="1.5" />
+  <xacro:property name="base_height" value="0.5" />
+
+  <!-- Sensor platform position in the vessel base_link, in metres. -->
+  <xacro:property name="zikoiti_x" value="0.30" />
+  <xacro:property name="zikoiti_y" value="-0.30" />
+  <xacro:property name="zikoiti_z" value="1.00" />
+
+  <xacro:arg name="swap_gnss_antennas" default="true"/>
+  <xacro:property name="gnss_primary_y" value="${0.100 if '$(arg swap_gnss_antennas)' == 'true' else -0.100}"/>
+
+  <!-- Legacy standalone IMU position in base_link. -->
+  <xacro:property name="imu_x" value="0.0" />
+  <xacro:property name="imu_y" value="0.0" />
+  <xacro:property name="imu_z" value="0.2" />
+
+  <xacro:property name="thruster_front_x" value="0.1803" />
+  <xacro:property name="thruster_rear_x" value="-0.1803" />
+  <xacro:property name="thruster_right_y" value="-0.2500" />
+  <xacro:property name="thruster_left_y" value="0.2500" />
+  <xacro:property name="thruster_z" value="-0.1" />
+
+  <xacro:macro name="thruster_link" params="name x y z">
+    <link name="${name}">
+      <visual>
+        <geometry>
+          <cylinder radius="0.04" length="0.16"/>
+        </geometry>
+        <material name="black"/>
+      </visual>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${name}"/>
+      <origin xyz="${x} ${y} ${z}" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <box size="${base_length} ${base_width} ${base_height}"/>
+      </geometry>
+      <material name="blue">
+        <color rgba="0.0 0.0 1.0 0.8"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="${base_length} ${base_width} ${base_height}"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="zikoiti_base"/>
+  <joint name="zikoiti_base_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="zikoiti_base"/>
+    <origin xyz="${zikoiti_x} ${zikoiti_y} ${zikoiti_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ZED2i left camera optical-origin frame, rigidly mounted at the bow. -->
+  <link name="zed2i_left_camera_frame"/>
+
+  <joint name="zed2i_left_camera_joint" type="fixed">
+    <parent link="zikoiti_base"/>
+    <child link="zed2i_left_camera_frame"/>
+    <origin xyz="0.316 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- The right imager is 15 cm to starboard of the left imager. -->
+  <link name="zed2i_right_camera_frame"/>
+
+  <joint name="zed2i_right_camera_joint" type="fixed">
+    <parent link="zed2i_left_camera_frame"/>
+    <child link="zed2i_right_camera_frame"/>
+    <origin xyz="0 -0.15 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Rear camera: 60 cm aft of the ZED2i stereo centre, facing aft.
+       Relative to the left imager, the stereo centre is 7.5 cm starboard. -->
+  <link name="back_cam_link"/>
+
+  <joint name="back_cam_joint" type="fixed">
+    <parent link="zed2i_left_camera_frame"/>
+    <child link="back_cam_link"/>
+    <origin xyz="-0.60 -0.075 0" rpy="0 0 3.141592653589793"/>
+  </joint>
+
+  <link name="livox_frame">
+    <visual>
+      <geometry>
+        <cylinder radius="0.05" length="0.1"/>
+      </geometry>
+      <material name="black">
+        <color rgba="0.0 0.0 0.0 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="lidar_joint" type="fixed">
+    <parent link="zikoiti_base"/>
+    <child link="livox_frame"/>
+    <!-- Same MID-360 mount as the tri omni sensor platform. -->
+    <origin xyz="0.220 0 0.004" rpy="0 0.12217304764 0"/>
+  </joint>
+
+  <link name="imu_link">
+    <visual>
+      <geometry>
+        <box size="0.05 0.05 0.02"/>
+      </geometry>
+      <material name="orange">
+        <color rgba="1.0 0.5 0.0 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="imu_joint" type="fixed">
+    <parent link="zikoiti_base"/>
+    <child link="imu_link"/>
+    <origin xyz="${imu_x - zikoiti_x} ${imu_y - zikoiti_y} ${imu_z - zikoiti_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Placeholder Spatial extrinsics. Measure and replace before tuning fusion. -->
+  <link name="spatial_link"/>
+
+  <joint name="spatial_joint" type="fixed">
+    <parent link="zikoiti_base"/>
+    <child link="spatial_link"/>
+    <origin xyz="${0 - zikoiti_x} ${0 - zikoiti_y} ${0 - zikoiti_z}" rpy="0 0 0"/>
+  </joint>
+
+  <link name="gnss_link">
+    <visual>
+      <geometry>
+        <cylinder radius="0.08" length="0.05"/>
+      </geometry>
+      <material name="white">
+        <color rgba="1.0 1.0 1.0 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="gnss_joint" type="fixed">
+    <parent link="zikoiti_base"/>
+    <child link="gnss_link"/>
+    <origin xyz="0 ${gnss_primary_y} 0" rpy="0 0 0"/>
+  </joint>
+
+  <link name="gnss_sub_link">
+     <visual>
+      <geometry>
+        <cylinder radius="0.08" length="0.05"/>
+      </geometry>
+      <material name="white"/>
+    </visual>
+  </link>
+
+  <joint name="gnss_sub_joint" type="fixed">
+    <parent link="zikoiti_base"/>
+    <child link="gnss_sub_link"/>
+    <origin xyz="0 ${-gnss_primary_y} 0" rpy="0 0 0"/>
+  </joint>
+
+  <xacro:thruster_link name="thruster_FR" x="${thruster_front_x}" y="${thruster_right_y}" z="${thruster_z}"/>
+  <xacro:thruster_link name="thruster_FL" x="${thruster_front_x}" y="${thruster_left_y}" z="${thruster_z}"/>
+  <xacro:thruster_link name="thruster_RR" x="${thruster_rear_x}" y="${thruster_right_y}" z="${thruster_z}"/>
+  <xacro:thruster_link name="thruster_RL" x="${thruster_rear_x}" y="${thruster_left_y}" z="${thruster_z}"/>
+
+</robot>

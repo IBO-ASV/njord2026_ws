@@ -75,9 +75,13 @@ def generate_launch_description():
         [
             FindExecutable(name="xacro"),
             " ",
-            PathJoinSubstitution([robot_share, "urdf", "robot.urdf.xacro"]),
+            PathJoinSubstitution([robot_share, "urdf", PythonExpression([
+                "'robot_tri.urdf.xacro' if '", LaunchConfiguration("tri_sensor_mount"),
+                "' == 'true' else 'robot.urdf.xacro'",
+            ])]),
             " lidar_mount_roll:=",
             LaunchConfiguration("lidar_mount_roll"),
+
         ]
     )
 
@@ -154,7 +158,7 @@ def generate_launch_description():
         arguments=[
             "--x", "0.0", "--y", "0.0", "--z", "0.0",
             "--roll", "0.0", "--pitch", "0.0", "--yaw", "0.0",
-            "--frame-id", "base_link", "--child-frame-id", "um982_link",
+            "--frame-id", "gnss_link", "--child-frame-id", "um982_link",
         ],
     )
 
@@ -215,15 +219,15 @@ def generate_launch_description():
                 "publish_filtered_gps": True,
                 "use_odometry_yaw": True,
                 "wait_for_datum": True,
+                "use_local_cartesian": True,
                 "datum": [
-                    home_datum["latitude"], home_datum["longitude"], home_datum["yaw"]
+                    home_datum["latitude"], home_datum["longitude"], 0.0
                 ],
             }
         ],
         remappings=[
             ("gps/fix", "/sensor/vehicle_gnss/fix/raw"),
-            # Keep the first UM982 fix as the local odom origin.  navsat is
-            # retained for /fromLL, but does not depend on the global EKF.
+            # The fixed GNSS datum is used for /fromLL independently of the global EKF.
             ("odometry/filtered", "odometry/filtered/local"),
             ("odometry/gps", "/odometry/gps/um982"),
         ],
@@ -251,7 +255,9 @@ def generate_launch_description():
             enable_spatial_navsat_arg,
             use_glim_fb_arg,
             use_sim_time_arg,
+            DeclareLaunchArgument("tri_sensor_mount", default_value="false", choices=["true", "false"]),
             DeclareLaunchArgument("lidar_mount_roll", default_value="3.141592653589793"),
+
             robot_state_publisher,
             glim_node,
             spatial_navsat_transform_node,

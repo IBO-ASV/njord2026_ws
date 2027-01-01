@@ -53,3 +53,10 @@ control_policy:
     require_collision_monitor: false
     require_buoy_perception: false
     require_dynamic_gate_tf: false
+
+  yaw_tune:
+    require_ground_station: true
+    require_waypoint_plan: false
+    require_collision_monitor: false
+    require_buoy_perception: false
+    require_dynamic_gate_tf: false

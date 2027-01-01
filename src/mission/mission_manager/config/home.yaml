@@ -1,5 +1,5 @@
-# Canonical map datum. map is ENU: +x East, +y North, and yaw=0 faces East.
+# Siota 25 m pool, southwest corner D. Yaw is the home pose about the ENU Z axis.
 home:
-  latitude: 35.63469935771002
-  longitude: 139.8328640046391
-  yaw: 1.5707963267948966
+  latitude: 35.50469802
+  longitude: 139.68849827
+  yaw: 1.1007442526

@@ -9,8 +9,11 @@ be added alongside it without changing the manual-control package.
 `thruster_serial` is the named executable used by the miniPC bringup.
 `serial_writer` remains as a compatibility alias for existing standalone launch files.
 
-- subscribes `command_topic` (`std_msgs/msg/Float32MultiArray`), first 4 thrust commands in N
+- subscribes `command_topic` (`std_msgs/msg/Float32MultiArray`): exactly four
+  finite force values in N for the marine profile, or exactly three finite
+  signed duty ratios for the MD10C profile
 - subscribes `/soft_emg`, `/red`, `/yellow`, `/green` (`std_msgs/msg/Bool`)
+- publishes `/micon/applied_duty` (three signed float32 values from validated MD10C telemetry; actual PWM counts, not electrical measurements)
 - publishes `/micon/relay_active` (`std_msgs/msg/Bool`) from the firmware's relay-state byte
   and `/safety/emergency_stop` (`std_msgs/msg/UInt8`): `RUNNING=0`, `SOFT_EMG=1`,
   `HARD_EMG=2`
@@ -20,6 +23,42 @@ be added alongside it without changing the manual-control package.
   positive value to require `std_msgs/msg/Empty` messages on
   `ground_station_heartbeat_topic` (default `/heartbeat/ground_station`); a
   timeout forces `SOFT_EMG`.
+
+The default `command_profile:=esc4_force` is the existing watercraft protocol:
+four force values in N, message type `0x01`.  Do not use it for the three-wheel
+MD10C base.  `config/omni_md10c3.yaml` opts into the independent
+`command_profile:=md10c3_duty` protocol (message type `0x02`). It sends
+four float32 duty slots: the three ROS inputs followed by a zero fourth slot.  That profile clamps every host command to
+`abs(duty) <= md10c_duty_limit` (hard upper bound 0.50), rejects a wrong-sized
+or non-finite input as an emergency stop, and requires a positive finite
+`command_timeout_sec` (default 0.25 s even if its YAML is omitted).  Invalid
+or non-finite `md10c_duty_limit` is rejected at startup rather than silently
+clamped.  The legacy marine profile retains its default disabled timeout.
+It remains compatible with the watercraft firmware because the type `0x01`
+wire format is unchanged.
+
+The ROS subscription validates array lengths: `esc4_force`
+requires exactly four finite inputs and `md10c3_duty` exactly three.  The
+workspace's normal marine producer is `thruster_controller` with four configured
+thruster IDs; the three-wheel launch selects the separate three-element profile.
+External publishers must be updated if they previously relied on padding or
+truncation.
+
+`robot/launch/minipc_bringup.launch.py` loads
+`config/esc4_force.yaml` by default.  For the three-wheel base, both the
+allocator configuration and the serial configuration must be selected in the
+same launch; do not switch only one side:
+
+```text
+thruster_config_file:=<thruster_controller>/config/omni_md10c3.yaml
+thruster_robot_description_file:=<robot>/urdf/omni_3wheel.urdf
+thruster_serial_config_file:=<micon_driver_fd>/config/omni_md10c3.yaml
+```
+
+The three-wheel allocation profile has a deliberate configuration interlock
+and the new firmware also starts output-locked.  Keep both locks in place
+until the wheel polarity and external electrical stop have been checked using
+the firmware README's low-duty, one-wheel-at-a-time procedure.
 
 Every 50 ms, `serial_writer` sends a `THRUSTER_COMMAND` frame compatible with
 `docs/reference/PROTOCOL.md`:

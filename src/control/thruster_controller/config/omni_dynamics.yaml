@@ -1,0 +1,74 @@
+# Three-wheel omnidirectional base for the MD10C profile.
+#
+# Frame convention: +x forward, +y left, +yaw counter-clockwise. UART
+# order is J5, J4, J3; the corresponding wheel positions are 0, +120,
+# -120 degrees. The drive directions are their CCW tangents (+90, -150,
+# -30 degrees). Reorder every thrusters array together to change wiring.
+#
+# This profile is deliberately locked.  The physical motor polarity has not
+# been measured; the node refuses to start until the final operator has
+# performed the wheel-by-wheel check and changes
+# safety.actuator_configuration_confirmed to true.
+thruster_controller_node:
+  ros__parameters:
+    input_mode: "cmd_vel"
+    # Body-velocity feedback using an empirically identified acceleration model.
+    actuator_model: "omni_identified_dynamics"
+
+    input_scaling:
+      # These are command limits, not calibrated physical speed limits.
+      max_linear_x: 0.20
+      max_linear_y: 0.20
+      max_angular_z: 0.30
+
+    control:
+      rate_hz: 50.0
+      # Requires fresh body velocity from odometry in base_link.
+      use_velocity_feedback: true
+      feedback_timeout_sec: 0.25
+      stop_on_feedback_timeout: true
+
+    omni:
+      # Fit offline from synchronized odometry and applied signed wheel duty.
+      # Matrices are row-major. A zero B is singular and prevents startup.
+      identified_a: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      identified_b: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      identified_bias: [0.0, 0.0, 0.0]
+      # Required measured-velocity limits: vx, vy [m/s], yaw [rad/s].
+      identified_max_velocity: [0.0, 0.0, 0.0]
+      response_rate_per_sec: [1.0, 1.0, 1.0]
+
+    output:
+      # micon_driver_fd's md10c3_duty profile accepts this topic as signed
+      # duty ratio.  It must not be interpreted as calibrated force or speed.
+      mode: "duty_ratio"
+      duty_limit: 0.10
+
+    safety:
+      watchdog_timeout_sec: 0.25
+      # Deliberate interlock: set true only after the corresponding MD10C
+      # firmware is built with its own output interlock released and each
+      # wheel's `reverse` sign has been verified at a low duty.
+      actuator_configuration_confirmed: false
+
+    static_map:
+      deadzone_pos: 0.0
+      deadzone_neg: 0.0
+      thrusters:
+        forward_gain: [1.0, 1.0, 1.0]
+        reverse_gain: [1.0, 1.0, 1.0]
+        offset: [0.0, 0.0, 0.0]
+
+    thrusters:
+      ids: ["FRONT", "LEFT", "RIGHT"]
+      links: ["omni_front", "omni_left", "omni_right"]
+      # Keep reverse false: B is fitted directly against the signed UART duties.
+      angle_rad: [1.5707963267948966, -2.6179938779914944, -0.5235987755982988]
+      reverse: [false, false, false]
+      # Required by the shared config schema; unused by identified dynamics.
+      max_thrust: [1.0, 1.0, 1.0]
+
+    topics:
+      cmd_vel: "cmd_vel"
+      feedback_odometry: "/odometry/filtered/local"
+      sim_thruster_command: "/thruster_command"

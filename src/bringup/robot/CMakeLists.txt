@@ -106,6 +106,8 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_glim_sensor_pose_contract test/test_glim_sensor_pose_contract.py)
   ament_add_pytest_test(test_gnss_antenna_geometry test/test_gnss_antenna_geometry.py)
   ament_add_pytest_test(test_platform_manifest test/test_platform_manifest.py)
+  ament_add_pytest_test(test_thruster_profile_guard test/test_thruster_profile_guard.py)
+  ament_add_pytest_test(test_pool_map_heading test/test_pool_map_heading.py)
 endif()
 
 install(PROGRAMS scripts/gnss_heading_imu.py DESTINATION lib/${PROJECT_NAME} RENAME gnss_heading_imu)
@@ -114,5 +116,18 @@ install(PROGRAMS scripts/runtime_parameter_sync.py DESTINATION lib/robot)
 install(PROGRAMS scripts/agx_rosbag_record_manager.py DESTINATION lib/robot RENAME agx_rosbag_record_manager)
 
 install(PROGRAMS scripts/ntrip_relay.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/pool_map_heading.py DESTINATION lib/robot RENAME pool_map_heading)
+
+# The AGX engine is already versioned as a compressed archive. Keep best.engine for Jetson.
+set(agx_engine best.trt11-agx-orin.fast.engine)
+set(agx_archive "${CMAKE_CURRENT_SOURCE_DIR}/config/yolo_model/${agx_engine}.gz")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${agx_archive}")
+execute_process(COMMAND gzip -dc "${agx_archive}"
+  OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/${agx_engine}" RESULT_VARIABLE gzip_result)
+file(SHA256 "${CMAKE_CURRENT_BINARY_DIR}/${agx_engine}" agx_hash)
+if(NOT gzip_result EQUAL 0 OR NOT agx_hash STREQUAL "403f061cf029dd6578da582e30268a00cd30f43c6806aa87e5785028084adba8")
+  message(FATAL_ERROR "Invalid AGX TensorRT engine archive")
+endif()
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${agx_engine}" DESTINATION share/${PROJECT_NAME}/config/yolo_model)
 
 ament_package()

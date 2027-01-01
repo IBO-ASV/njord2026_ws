@@ -13,7 +13,7 @@ def test_glim_runtime_profile_publishes_sensor_pose_once(tmp_path, monkeypatch):
     monkeypatch.setattr(profile, 'get_package_share_directory', lambda _: str(share))
     monkeypatch.setattr(profile.tempfile, 'mkdtemp', lambda **_: str(tmp_path))
     context = LaunchContext()
-    context.launch_configurations.update(glim_imu_topic='/livox/imu', glim_points_topic='/livox/lidar', glim_acc_scale='1.0')
+    context.launch_configurations.update(glim_imu_topic='/livox/imu', glim_points_topic='/livox/lidar', glim_acc_scale='1.0', lidar_mount_roll='0.0')
     actions = profile.setup(context)
     ros = json.loads((tmp_path/'config_ros.json').read_text())['glim_ros']
     assert ros['base_frame_id'] == ''

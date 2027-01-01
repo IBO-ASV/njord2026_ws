@@ -1,8 +1,20 @@
 # Legacy waypoint files remain the source of route coordinates during Phase 3.
 # Runtime Nav2 profile switching is deliberately unsupported in this slice.
 nav2_profiles: [task1, task2, task3]
-control_policies: [task1, task2, task3, return_home]
+control_policies: [task1, task2, task3, return_home, yaw_tune]
 tasks:
+  x_tune:
+    display_name: Pool +Y facing X position trials (1/2/4/8 m, then pool Y=3/22/3 m)
+    availability: experimental
+    executor: x_tune
+    frame_id: map
+    control_policy: yaw_tune
+  yaw_tune:
+    display_name: Yaw Tune (stationary heading trials)
+    availability: experimental
+    executor: yaw_tune
+    frame_id: map
+    control_policy: yaw_tune
   task1:
     display_name: Task 1
     availability: experimental

@@ -44,6 +44,9 @@ install(TARGETS
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME})
 
+install(PROGRAMS scripts/identify_body_dynamics.py scripts/identification_bag_to_csv.py
+  DESTINATION lib/${PROJECT_NAME})
+
 install(DIRECTORY include/
   DESTINATION include)
 
@@ -57,8 +60,25 @@ if(BUILD_TESTING)
   ament_target_dependencies(test_node_startup rclcpp rcl_interfaces geometry_msgs nav_msgs std_msgs)
   ament_add_gtest(test_velocity_control test/test_velocity_control.cpp)
   target_link_libraries(test_velocity_control thruster_allocation)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_identify_body_dynamics test/test_identify_body_dynamics.py)
+  ament_add_pytest_test(test_identification_bag_to_csv test/test_identification_bag_to_csv.py)
+  find_package(micon_driver_fd REQUIRED)
   ament_add_gtest(test_allocation test/test_allocation.cpp)
   target_link_libraries(test_allocation thruster_allocation)
+  ament_add_gtest(test_node_safety test/test_node_safety.cpp)
+  target_link_libraries(test_node_safety thruster_controller_component)
+  ament_target_dependencies(test_node_safety rclcpp geometry_msgs nav_msgs std_msgs)
+  ament_add_gtest(test_omni_profile_pipeline test/test_omni_profile_pipeline.cpp)
+  target_compile_definitions(test_omni_profile_pipeline PRIVATE
+    THRUSTER_DRIVER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    MICON_DRIVER_FD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../driver/micon/micon_driver_fd")
+  target_link_libraries(test_omni_profile_pipeline
+    thruster_controller_component
+    ${micon_driver_fd_LIBRARIES}
+    util)
+  ament_target_dependencies(test_omni_profile_pipeline
+    micon_driver_fd rclcpp geometry_msgs std_msgs)
 endif()
 
 ament_export_include_directories(include)

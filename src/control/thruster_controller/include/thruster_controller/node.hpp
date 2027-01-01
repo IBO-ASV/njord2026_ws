@@ -11,6 +11,8 @@
 #include <std_msgs/msg/int16_multi_array.hpp>
 #include <std_msgs/msg/float32_multi_array.hpp>
 
+#include <array>
+#include <chrono>
 #include <string>
 #include <mutex>
 #include <vector>
@@ -54,11 +56,13 @@ private:
 
   std::vector<double> computeWrench(double dt);
   std::vector<double> allocateWrench(const std::vector<double> & wrench) const;
+  std::vector<double> computeOmniWheelDuty() const;
   double applyStaticMap(double value, const ThrusterConfig & thruster) const;
   double applyDeadzone(double value, double deadzone) const;
   void publishCommands(const std::vector<double> & commands);
   void limitThrusterCommands(std::vector<double> & commands) const;
   double clamp(double value, double min_value, double max_value) const;
+  static bool hasFiniteTwist(const geometry_msgs::msg::Twist & twist);
   std::vector<double> getDoubleVector(
     const std::string & name,
     const std::vector<double> & defaults);
@@ -88,6 +92,7 @@ private:
   double max_linear_y_{1.0};
   double max_angular_z_{1.0};
   double control_rate_hz_{50.0};
+  bool neutral_on_zero_{false};
   double watchdog_timeout_sec_{0.5};
   bool use_velocity_feedback_{true};
   MmgFeedforwardParameters mmg_ff_;
@@ -127,7 +132,29 @@ private:
 
   int duty_resolution_{1000};
 
+  // `force_newton` publishes the allocated command multiplied by each
+  // thruster's calibrated max_thrust.  `duty_ratio` publishes the normalized
+  // command directly, clamped by output.duty_limit.  The latter is for motor
+  // drivers such as MD10C that do not accept a force command.
+  std::string output_mode_{"force_newton"};
+  double duty_limit_{1.0};
+  bool actuator_configuration_confirmed_{true};
+  std::string actuator_model_{"wrench_allocation"};
+  double omni_wheel_radius_m_{0.0};
+  std::vector<double> omni_duty_per_wheel_rad_s_;
+  std::vector<double> omni_force_per_duty_;
+  std::vector<double> omni_response_rate_;
+  std::vector<double> omni_linear_damping_;
+  std::vector<double> identified_a_;
+  std::vector<double> identified_b_;
+  std::vector<double> identified_bias_;
+  std::vector<double> identified_max_velocity_;
+
   geometry_msgs::msg::Twist latest_cmd_;
+  // This is a hardware-output watchdog.  It deliberately uses a monotonic
+  // clock, because the control timer is a wall timer and simulated ROS time
+  // can pause or jump while a real motor driver is still energized.
+  bool cmd_vel_input_valid_{false};
   double meas_surge_{0.0};
   double meas_sway_{0.0};
   double meas_yaw_{0.0};
@@ -142,9 +169,9 @@ private:
   std::vector<double> dob_hat_{0.0, 0.0, 0.0};
   std::vector<double> dob_lpf_{0.0, 0.0, 0.0};
 
-  rclcpp::Time last_cmd_time_;
-  rclcpp::Time last_feedback_time_;
-  rclcpp::Time last_control_time_;
+  std::chrono::steady_clock::time_point last_cmd_time_;
+  std::chrono::steady_clock::time_point last_feedback_time_;
+  std::chrono::steady_clock::time_point last_control_time_;
 };
 
 }  // namespace thruster_controller

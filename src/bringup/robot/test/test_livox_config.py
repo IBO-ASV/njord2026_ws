@@ -1,7 +1,16 @@
+import asyncio
+import importlib.util
 import json
 import os
+from pathlib import Path
+from subprocess import CompletedProcess
+
+import pytest
 
 from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription, LaunchService
+from launch.actions import EmitEvent, GroupAction, OpaqueFunction, SetLaunchConfiguration, TimerAction
+from launch.events import Shutdown
 
 
 def _load_config(filename):
@@ -69,6 +78,98 @@ def test_mid360s_platform_lidar_configs_present():
         for entry in lidar_configs:
             assert "ip" in entry
         assert "host_net_info" in config["Mid360s"]
+
+
+@pytest.fixture
+def lidar_launch():
+    share_dir = Path(get_package_share_directory("robot"))
+    spec = importlib.util.spec_from_file_location("lidar_launch", share_dir / "launch" / "lidar.launch.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(("replies", "delay_rounds", "model", "expected_rounds"), [
+    ({"192.168.1.151"}, 0, "mid360", 1),
+    ({"192.168.1.114"}, 0, "mid360s", 1),
+    ({"192.168.1.151"}, 6, "mid360", 7),
+    ({"192.168.1.151", "192.168.1.114"}, 0, None, 1),
+])
+def test_lidar_auto_selects_only_one_responding_model(
+        monkeypatch, lidar_launch, replies, delay_rounds, model, expected_rounds):
+    share_dir = Path(get_package_share_directory("robot"))
+    checked = []
+
+    def ping(command, **kwargs):
+        ready = len(checked) >= 2 * delay_rounds
+        checked.append(command[-1])
+        assert command[0] == "ping"
+        return CompletedProcess(command, int(not ready or command[-1] not in replies))
+
+    monkeypatch.setattr(lidar_launch.subprocess, "run", ping)
+
+    async def skip_delay(seconds):
+        assert seconds == 2
+
+    monkeypatch.setattr(lidar_launch.asyncio, "sleep", skip_delay)
+    assert asyncio.run(lidar_launch.detect_lidar_model(share_dir / "config" / "livox")) == model
+    assert set(checked) == {"192.168.1.151", "192.168.1.114"}
+    assert len(checked) == 2 * expected_rounds
+
+
+def test_lidar_wait_allows_other_actions_and_preserves_scoped_arguments(monkeypatch, lidar_launch):
+    events = []
+
+    async def late_reply(config_directory):
+        await asyncio.sleep(0.05)
+        assert events == ["other node"]
+        return "mid360"
+
+    def start_lidar(context, *, lidar_model):
+        events.append((lidar_model, context.launch_configurations["enable_glim"]))
+
+    def start_other_node(context):
+        events.append("other node")
+
+    monkeypatch.setattr(lidar_launch, "detect_lidar_model", late_reply)
+    monkeypatch.setattr(lidar_launch, "launch_setup", start_lidar)
+    service = LaunchService()
+    service.include_launch_description(LaunchDescription([
+        GroupAction(actions=[
+            SetLaunchConfiguration("enable_glim", "false"),
+            OpaqueFunction(function=lidar_launch.wait_for_lidar),
+        ]),
+        SetLaunchConfiguration("enable_glim", "true"),
+        OpaqueFunction(function=start_other_node),
+    ]))
+    assert service.run() == 0
+    assert events == ["other node", ("mid360", "false")]
+
+
+def test_lidar_wait_stops_on_launch_shutdown(monkeypatch, lidar_launch):
+    events = []
+
+    async def no_reply(config_directory):
+        events.append("probing")
+        try:
+            await asyncio.Future()
+        finally:
+            events.append("probe stopped")
+
+    def start_lidar(context, *, lidar_model):
+        events.append("driver started")
+
+    monkeypatch.setattr(lidar_launch, "detect_lidar_model", no_reply)
+    monkeypatch.setattr(lidar_launch, "launch_setup", start_lidar)
+    service = LaunchService()
+    service.include_launch_description(LaunchDescription([
+        OpaqueFunction(function=lidar_launch.wait_for_lidar),
+        TimerAction(period=0.05, actions=[EmitEvent(event=Shutdown(reason="test stop"))]),
+    ]))
+    assert service.run() == 0
+    assert events == ["probing", "probe stopped"]
+
+
 def test_lidar_launch_routes_raw_imu_through_si_scaler():
     share_dir = get_package_share_directory("robot")
     launch_path = os.path.join(share_dir, "launch", "lidar.launch.py")

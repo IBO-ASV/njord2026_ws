@@ -22,6 +22,11 @@ zero translation. This is steady-state compensation, not acceleration feedforwar
 The EKF can continue predicting after GNSS measurements stop, so the odometry
 topic timeout alone does not establish GNSS validity.
 
+> **Profile boundary:** the legacy watercraft profile is four-element Newton
+> output, but the independent `omni_wheel_duty` profile is three-element
+> signed duty output.  Do not read the legacy four-thruster description below
+> as applying to the MD10C configuration; see the profile contract at the end.
+
 `cmd_vel` と feedback odometry から船体 wrench を計算し、URDF 上の
 4スラスタ配置に配分して `/thruster_command` へ publish します。
 
@@ -148,3 +153,26 @@ P law. Per-axis saturation and allocation/static-map feedback limit windup.
 Command or odometry watchdog stops reset integral and reference-filter state.
 The MMG mission launch supplies a separate qualified simulation overlay; it does
 not change hardware defaults. See [experiments, pair balance and identification](../../../sim/njord_sim/README.md#velocity-qualification-and-vessel-identification).
+# Profile-specific output contract
+
+`/thruster_command` is **not always Newton**.  The original marine
+`wrench_allocation` / `force_newton` profile publishes exactly four `float32`
+force values in N.  The independent `omni_wheel_duty` profile in
+`config/omni_md10c3.yaml` publishes exactly three signed duty ratios and must
+only be paired with `micon_driver_fd/config/omni_md10c3.yaml`.
+
+The serial boundary now rejects rather than pads or truncates malformed input:
+`esc4_force` requires exactly four finite values, and `md10c3_duty` requires
+exactly three finite values.  Existing workspace producers were checked:
+the normal marine `thruster_controller` configuration has four IDs and its
+`Float32MultiArray` producer therefore emits four values; the three-wheel
+profiles select their dedicated three-element configuration.  External or
+ad-hoc publishers must meet the same exact-length contract.
+
+<!-- End of profile-specific contract. -->
+
+3輪の実測に基づく局所動力学 `config/omni_dynamics.yaml` は、車体速度と
+実際に適用された各輪dutyから同定したA/B/cを必要とする。既定B=0では起動できない。
+計測・別試行での検証・UART適用dutyテレメトリ・船体同定との違いは
+[陸上3輪と船体の同定手順](../../../docs/operations/ground_and_thruster_identification.md)
+を参照する。既定の `omni_md10c3.yaml` は従来の運動学モードを維持する。
