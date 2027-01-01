@@ -19,13 +19,13 @@ label{display:inline-flex;align-items:center;gap:5px}#hint{font-size:14px;color:
 <label style="color:#7bffb8"><input type="checkbox" id="plan" checked>予定航路</label>
 <label style="color:#ffb15c"><input type="checkbox" id="trail" checked>航跡</label>
 <label>不透明度<input id="opacity" type="range" min="10" max="95" value="45"></label>
-<select aria-label="表示方式" id="mode"><option value="mini">ミニマップ 1:30</option><option value="real">実寸 1:1</option></select>
-<div id="align" hidden>視点の位置と正面方向（odom）
+<select aria-label="表示方式" id="mode"><option value="real">360° MR・実寸 1:1</option><option value="mini">ミニマップ 1:30</option></select>
+<div id="align">視点の位置と正面方向（odom）
 <label>X m<input id="x" type="number" step="any" value="0"></label>
 <label>Y m<input id="y" type="number" step="any" value="0"></label>
 <label>Z m<input id="z" type="number" step="any" value="1.6"></label>
 <label>Yaw °<input id="yaw" type="number" step="any" value="0"></label></div>
-<button id="enter" disabled>パススルーに重ねる</button>
+<button id="enter" disabled>没入型MRを開始</button>
 <span id="hint">WebXRを確認中…</span></footer>
 <script type="module" src="/scene.js"></script>
 </html>

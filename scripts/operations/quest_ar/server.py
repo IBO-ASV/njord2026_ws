@@ -23,12 +23,13 @@ FILES = {'/': ROOT / 'index.html', '/scene.js': ROOT / 'scene.js',
 def demo():
     t = time.monotonic() * .18
     def route(a):
-        return [8 * math.sin(a), 4 * math.sin(2*a), 0]
-    return dict(demo=True, boat=route(t) + [math.atan2(math.cos(2*t), math.cos(t))],
+        return [7 * math.cos(a), 5 * math.sin(a), 0]
+    return dict(demo=True, boat=route(t) + [math.atan2(5 * math.cos(t), -7 * math.sin(t))],
                 plan=[route(t+i*.035) for i in range(100)],
                 trail=[route(t-i*.035) for i in range(90)],
-                cloud=[[i*.1, side*(6+math.cos(i*.05)), (i%9)*.15]
-                       for side in (-1, 1) for i in range(-110, 111)])
+                cloud=[[10*math.cos(a), 10*math.sin(a), h*.25]
+                       for i in range(360) for a in [math.radians(i)]
+                       for h in (range(12) if i % 30 == 0 else (1, 6))])
 
 
 class Feed:

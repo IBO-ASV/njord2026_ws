@@ -1,4 +1,5 @@
 """Run without a vessel on an isolated localhost ROS domain."""
+import math
 import os
 import time
 
@@ -13,7 +14,10 @@ from sensor_msgs_py.point_cloud2 import create_cloud_xyz32
 from std_msgs.msg import Header
 from tf2_ros import TransformBroadcaster
 from visualization_msgs.msg import Marker
-from server import Feed, subscribe
+from server import Feed, demo, subscribe
+
+angles = {round(math.degrees(math.atan2(y, x))) % 360 for x, y, _ in demo()["cloud"]}
+assert len(angles) == 360
 
 feed = Feed()
 node, listener = subscribe(feed)
