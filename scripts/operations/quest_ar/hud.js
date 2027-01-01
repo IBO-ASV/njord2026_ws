@@ -105,11 +105,21 @@ function plot(panel,d,range,stale,points,reset,moved) {
   }
   c.restore()
   text('+X',205,94,22,muted)
-  text('A  位置合わせ',450,126,27,muted)
-  const metrics=[['LAT',d.fix?.[0],6,'°'],['LON',d.fix?.[1],6,'°'],['HDG',d.heading,1,'°'],['BAT',d.battery,0,'%']]
+  const position=boat && new T.Vector3(...boat.slice(0,3))
+  const forward=boat && new T.Vector3(Math.cos(boat[3]),Math.sin(boat[3]),0)
+  if (boat && d.mapTF) {
+    const inverse=new T.Quaternion(...d.mapTF.slice(3)).normalize().invert()
+    position.sub(new T.Vector3(...d.mapTF.slice(0,3))).applyQuaternion(inverse)
+    if (d.attitude) forward.set(1,0,0).applyQuaternion(new T.Quaternion(...d.attitude))
+    forward.applyQuaternion(inverse)
+  }
+  const yaw=forward ? Math.atan2(forward.y,forward.x)*180/Math.PI : null
+  text(d.survey||d.mapTF?'map':'odom',425,102,23,blue,true)
+  const metrics=[['X',position?.x,2,' m'],['Y',position?.y,2,' m'],['Yaw',yaw,1,'°'],
+    ['LAT',d.fix?.[0],6,'°'],['LON',d.fix?.[1],6,'°'],['HDG',d.heading,1,'°'],['BAT',d.battery,0,'%']]
   metrics.forEach(([name,value,precision,unit],i)=>{
-    text(name,450,170+80*i,23,muted)
-    text(Number.isFinite(value)?value.toFixed(precision)+unit:'—',450,207+80*i,31,white,true,245)
+    text(name,425,149+53*i,24,muted)
+    text(Number.isFinite(value)?value.toFixed(precision)+unit:'—',492,149+53*i,28,white,true,209)
   })
 }
 
@@ -188,6 +198,69 @@ function video(panel,key,name,y,label) {
     finally {busy=false}
   }
 }
+// The toolbar and controller rays are both in viewer space.
+function toolbar(camera,distance) {
+  const canvas=document.createElement('canvas')
+  canvas.width=900
+  canvas.height=150
+  const ctx=canvas.getContext('2d'), texture=new T.CanvasTexture(canvas)
+  texture.colorSpace=T.SRGBColorSpace
+  const mesh=new T.Mesh(new T.PlaneGeometry(.48,.08),
+    new T.MeshBasicMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}))
+  mesh.renderOrder=1010
+  mesh.visible=false
+  camera.add(mesh)
+  const buttons=[['再位置合わせ',0,325],['近く',325,490],['遠く',490,655],['MR終了',655,900]]
+  const ray=new T.Matrix4(), point=new T.Vector3(), dir=new T.Vector3()
+  let previous=''
+  function hit(frame,source,viewer) {
+    if (!viewer || !source?.targetRaySpace) return -1
+    const pose=frame.getPose(source.targetRaySpace,viewer)
+    if (!pose) return -1
+    ray.fromArray(pose.transform.matrix)
+    point.setFromMatrixPosition(ray)
+    dir.setFromMatrixColumn(ray,2).negate()
+    if(dir.z>=-.001) return -1
+    const length=(mesh.position.z-point.z)/dir.z
+    if(length<=0) return -1
+    point.addScaledVector(dir,length)
+    if(Math.abs(point.y-mesh.position.y)>.04) return -1
+    const x=(point.x/.48+.5)*canvas.width
+    return buttons.findIndex(([,left,right])=>x>=left && x<right)
+  }
+  function update(frame,viewer) {
+    mesh.visible=!!frame
+    if (!frame) return
+    mesh.position.set(0,-.34,-Number(distance.value))
+    let mask=0
+    for(const source of frame.session.inputSources) {
+      const i=hit(frame,source,viewer)
+      if(i>=0) mask|=1<<i
+    }
+    const state=mask+'-'+distance.value
+    if(previous===state) return
+    previous=state
+    ctx.clearRect(0,0,900,150)
+    ctx.textAlign='center'
+    for(const [i,[label,x,end]] of buttons.entries()) {
+      const active=mask&(1<<i)
+      ctx.fillStyle=active?mint:'#091c2df5'
+      ctx.beginPath()
+      ctx.roundRect(x+4,4,end-x-8,142,18)
+      ctx.fill()
+      ctx.fillStyle=active?'#031823':i===3?'#ffae95':white
+      ctx.font='bold 43px system-ui'
+      ctx.fillText(label,(x+end)/2,i===1||i===2?69:90)
+      if(i===1||i===2) {
+        ctx.font='30px system-ui'
+        ctx.fillText(Number(distance.value).toFixed(2)+' m',(x+end)/2,118)
+      }
+    }
+    texture.needsUpdate=true
+  }
+  return {update,hit}
+}
+
 export function createHud(camera,key) {
   const group=new T.Group()
   camera.add(group)
@@ -197,6 +270,9 @@ export function createHud(camera,key) {
   cams.clear()
   const front=video(cams,key,'front',68,'前方'), rear=video(cams,key,'rear',284,'後方')
   let scroll=0,limit=0,adjusting=false
+  const distance=document.getElementById('distance')
+  const bar=toolbar(camera,distance)
+  distance.oninput=()=>{document.getElementById('meters').value=Number(distance.value).toFixed(2)+' m'}
   const range=document.getElementById('range')
   let state={},last=0,points,reset=false,moved=false
   const update=()=>{
@@ -231,11 +307,25 @@ export function createHud(camera,key) {
     walking(value) {moved=value;update()},
     realign(value) {reset=value;update()},
     draw(d,map) {points=map;state=d;last=performance.now();update()},
-    layout(xr) {
+    select(event,viewer) {
+      const i=bar.hit(event.frame,event.inputSource,viewer)
+      if (i===3) return 'exit'
+      if (i===1 || i===2) {
+        if (i===1) distance.stepDown()
+        else distance.stepUp()
+        distance.oninput()
+        return 'distance'
+      }
+      return 'recenter'
+    },
+    layout(frame,viewer) {
+      bar.update(frame,viewer)
+      const xr=!!frame
       group.visible=adjusting||reset||document.getElementById('hud').checked
-      const scale=xr?1:Math.min(.78,camera.aspect*.52)
+      const depth=Number(distance.value)
+      const scale=xr?1:Math.min(.68,camera.aspect*.5,depth*.57)
       group.scale.setScalar(scale)
-      group.position.z=-1.18*(1-scale)
+      group.position.set(0,xr?0:.09*scale,1.18*scale-depth)
     }
   }
 }

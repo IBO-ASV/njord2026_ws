@@ -256,7 +256,7 @@ $('dots').onchange=$('gaussian').onchange=async()=>{
   $('hint').textContent=$('gaussian').checked?'ZED 2i 着色点 '+data.splats+' 点。未着色の領域は表示しません。':'丸い点で表示しています。'
   visibility()
 }
-document.querySelectorAll('input').forEach(el=>el.oninput=visibility)
+document.querySelectorAll('input').forEach(el=>el.addEventListener('input',visibility))
 $('mode').onchange=()=>{ $('align').hidden = $('mode').value !== 'real' }
 const axes=['x','y','z','yaw']
 const startPose=[1.739,-2.249,1.569,82.54]
@@ -428,7 +428,7 @@ function rightStick(frame,pose,dt) {
     anchor.rotation.y+=angle
   }
 }
-let firstFrame=false, reset=false
+let viewerSpace, firstFrame=false, reset=false
 const supported=await navigator.xr?.isSessionSupported('immersive-ar').catch(()=>false)
 $('enter').disabled=!supported
 $('hint').textContent=supported?'正面を向いて開始してください。トリガーで位置を合わせ直せます。':'3Dプレビューです。ARにはQuestのWebXR対応ブラウザとHTTPSまたはlocalhostが必要です。'
@@ -443,19 +443,30 @@ $('enter').onclick=async()=>{
     session=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['layers']})
     report('session-'+session.environmentBlendMode)
     if (session.environmentBlendMode==='opaque') throw Error('パススルーを利用できません')
-    session.addEventListener('select',()=>{finishAdjustment();place=true;reset=false;hud.realign(false)})
+    session.addEventListener('select',event=>{
+      const action=hud.select(event,viewerSpace)
+      if(action==='exit') session.end().catch(e=>report('exit',e))
+      if(action==='recenter') {
+        finishAdjustment()
+        place=true
+        reset=false
+        hud.realign(false)
+      }
+    })
     session.addEventListener('end',()=>{
       finishAdjustment()
       place=false
       reset=false
       hud.realign(false)
       hud.walking(false)
+      viewerSpace=null
       report('end')
       if (firstFrame) $('hint').textContent='描画開始前にMRが終了しました。Groundの[Quest XR]ログを確認してください。'
       requestAnimationFrame(preview)
     })
     place=true
     firstFrame=true
+    viewerSpace=await session.requestReferenceSpace('viewer')
     report('binding')
     await renderer.xr.setSession(session)
     report('ready')
@@ -491,7 +502,7 @@ renderer.setAnimationLoop((time,frame)=>{
   if (pose && anchor.visible) walk(frame,pose,dt)
   layers.cloud.material.size=frame?8:3
   survey.material.size=frame?5:3
-  hud.layout(!!frame)
+  hud.layout(frame,viewerSpace)
   renderer.render(scene,camera)
   if (pose && firstFrame) {
     firstFrame=false
